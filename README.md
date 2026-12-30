@@ -28,50 +28,63 @@
 
 ---
 
-## 📥 How to Download & Use (GitHub)
+## 📥 Download & Start Learning (Windows `.exe`)
 
-### 1. Download (Clone)
+### Step 1: Download Sikhar
+Go to **[GitHub Releases](https://github.com/Manoj-2222/sikhar/releases)** and download:
+* **`sikhar-idle.exe`** — Desktop Sikhar IDLE (white editor + interactive `sk>` shell + official logo)
+* **`sikhar.exe`** — Sikhar CLI compiler & runner
+
+### Step 2: Open Sikhar IDLE & Run Your First Code
+1. **Double-click `sikhar-idle.exe`** — Sikhar IDLE opens directly (no terminal setup needed).
+2. Write your `.sk` code or try the starter code already loaded in the editor.
+3. Press **`F5`** to **Run**, or **`F9`** to **Check Syntax & Types**.
+4. Try quick one-liners directly in the bottom **`sk>`** shell:
+```sk
+dekha "Namaste, Sansar!"
+rakha naam = "Ram"
+dekha "Mero naam {naam} ho."
+```
+
+### Step 3: Learn From Built-In Examples
+Explore the `examples/` folder (from `01_hello.sk` to `18_match_and_finally.sk`):
+* `01_hello.sk` – `08_algorithms.sk`: Variables, loops, conditions, functions, collections
+* `17_nepali_oop.sk`: Full Roman Nepali OOP (`kaksha`, `bastu`, `suruwat`, `sarne`, `parent`, `gupta`, `sthir`, `feri`, `niyam`, `adhuro`)
+* `18_match_and_finally.sk`: Pattern matching (`mila`) & cleanup (`antya`)
+
+### Step 4: Use `sikhar.exe` CLI (Optional)
+```powershell
+# Run any .sk file
+.\sikhar.exe run --vm hello.sk
+
+# Check syntax and static types
+.\sikhar.exe check hello.sk
+
+# Compile directly to WebAssembly (.wasm)
+.\sikhar.exe wasm hello.sk -o hello.wasm
+
+# Open the Dev-C++ style Browser Playground
+.\sikhar.exe playground
+
+# Compile your own .sk file into a standalone .exe
+.\sikhar.exe build hello.sk --exe
+```
+
+> **Note:** On Windows, `sikhar.exe` and `sikhar-idle.exe` are lightweight launchers (under 600 KB) — make sure **Python 3.10+** is installed on the PC.
+
+<details>
+<summary><b>Linux / macOS / Build From Source</b></summary>
+
 ```bash
 git clone https://github.com/Manoj-2222/sikhar.git
 cd sikhar
-```
-*(Or click the green **`<> Code`** button on GitHub → **Download ZIP** → extract the folder.)*
-
-### 2. Install (One-Time Setup)
-```bash
 pip install -e .
-```
-Now you can run **`sikhar`**, **`sk`**, and **`sikhar-idle`** directly from any terminal — no `python -m` needed!
 
-### 3. Open Sikhar IDLE (Desktop App)
-```bash
 sikhar-idle
-```
-Opens Sikhar's native white-theme desktop IDLE with Roman Nepali syntax highlighting, line numbers, `F5` Run, `F9` Check Syntax & Types, formatter, and interactive `sk>` shell.
-
-### 4. Open Sikhar Studio (Web Playground + Live WASM)
-```bash
-sikhar playground
-```
-Opens the Dev-C++ style browser IDE where you can run `.sk` code directly on **WebAssembly (`.wasm`)**, **Bytecode VM**, or **AST Interpreter**.
-
-### 5. Run, Compile & Build From Terminal
-```bash
-# Run a Sikhar program (Bytecode VM)
 sikhar run --vm examples/17_nepali_oop.sk
-
-# Check syntax and static types (including Nepali type annotations)
-sikhar check examples/17_nepali_oop.sk
-
-# Compile directly to WebAssembly (.wasm) — zero gcc/clang/rustc!
-sikhar wasm examples/08_algorithms.sk -o algorithms.wasm
-
-# Build a standalone Windows .exe from any .sk file
-sikhar build examples/01_hello.sk --exe
-
-# Build Sikhar's own Windows executables (dist/sikhar.exe & dist/sikhar-idle.exe)
-python -c "from sikhar.builder.exe import build_sikhar_platform_exe, build_sikhar_idle_exe; build_sikhar_platform_exe(); build_sikhar_idle_exe()"
 ```
+
+</details>
 
 ---
 
