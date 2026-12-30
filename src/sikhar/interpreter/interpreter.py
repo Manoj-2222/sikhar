@@ -27,6 +27,11 @@ from ..parser.ast_nodes import (
     ExpressionStatement,
     ExportStatement,
     AssertStatement,
+    ClassDeclaration,
+    ThisExpression,
+    SuperExpression,
+    InterfaceDeclaration,
+    MatchStatement,
     Literal,
     Identifier,
     BinaryExpression,
@@ -35,6 +40,7 @@ from ..parser.ast_nodes import (
     ListLiteral,
     MapLiteral,
     IndexExpression,
+    SliceExpression,
     MemberExpression,
     ImportExpression,
 )
@@ -43,6 +49,10 @@ from .values import (
     SikharCallable,
     SikharFunction,
     SikharModule,
+    SikharClass,
+    SikharInstance,
+    SikharBoundMethod,
+    SikharInterface,
     ReturnSignal,
     BreakSignal,
     ContinueSignal,
@@ -117,10 +127,18 @@ class Interpreter:
             raise ContinueSignal()
         elif isinstance(stmt, FunctionDeclaration):
             return self._execute_function_decl(stmt)
+        elif isinstance(stmt, ClassDeclaration):
+            return self._execute_class_decl(stmt)
+        elif isinstance(stmt, InterfaceDeclaration):
+            iface = SikharInterface(stmt.name, stmt.required_methods)
+            self.current_env.define(stmt.name, iface)
+            return None
         elif isinstance(stmt, ReturnStatement):
             return self._execute_return(stmt)
         elif isinstance(stmt, TryStatement):
             return self._execute_try_catch(stmt)
+        elif isinstance(stmt, MatchStatement):
+            return self._execute_match(stmt)
         elif isinstance(stmt, ThrowStatement):
             return self._execute_throw(stmt)
         elif isinstance(stmt, ExportStatement):
@@ -235,6 +253,13 @@ class Interpreter:
             if isinstance(target_obj, SikharModule):
                 target_obj.set_member(prop, val)
                 return val
+            elif isinstance(target_obj, SikharClass):
+                target_obj.set_member(prop, val)
+                return val
+            elif isinstance(target_obj, SikharInstance):
+                allow_priv = isinstance(stmt.target.target, ThisExpression)
+                target_obj.set_member(prop, val, line=stmt.line, col=stmt.column, filename=self.filename, allow_private=allow_priv)
+                return val
             elif isinstance(target_obj, dict):
                 target_obj[prop] = val
                 return val
@@ -318,6 +343,119 @@ class Interpreter:
         func = SikharFunction(stmt, self.current_env)
         self.current_env.define(stmt.name, func)
 
+    def _execute_class_decl(self, stmt: ClassDeclaration) -> None:
+        superclass: Optional[SikharClass] = None
+        if stmt.superclass is not None:
+            sup_val = self.current_env.get(stmt.superclass, filename=self.filename, line=stmt.line, column=stmt.column)
+            if not isinstance(sup_val, SikharClass):
+                raise SikharTypeError(
+                    f"Parent '{stmt.superclass}' after 'sarne' must be a 'kaksha'",
+                    filename=self.filename,
+                    line=stmt.line,
+                    column=stmt.column,
+                )
+            superclass = sup_val
+
+        class_env = self.current_env
+        if superclass is not None:
+            class_env = Environment(parent=self.current_env)
+            class_env.define("parent", superclass)
+
+        constructor = SikharFunction(stmt.constructor, class_env) if stmt.constructor is not None else None
+        methods: dict[str, SikharCallable] = {}
+        static_members: dict[str, Any] = {}
+        private_members: set[str] = set()
+        default_fields: dict[str, Any] = {}
+        abstract_methods: set[str] = set()
+
+        for prop in stmt.properties:
+            val = self.evaluate(prop.default_value) if prop.default_value is not None else None
+            if prop.is_private:
+                private_members.add(prop.name)
+            if prop.is_static:
+                static_members[prop.name] = val
+            else:
+                default_fields[prop.name] = val
+
+        if stmt.method_meta:
+            for meta in stmt.method_meta:
+                m_name = meta.func.name
+                if meta.is_override:
+                    has_parent_method = superclass is not None and (
+                        superclass.find_method(m_name) is not None or m_name in superclass.abstract_methods
+                    )
+                    if not has_parent_method:
+                        raise SikharRuntimeError(
+                            f"Method '{m_name}' marked 'feri' does not override any method in parent class",
+                            filename=self.filename,
+                            line=meta.line,
+                            column=meta.column,
+                        )
+                if meta.is_private:
+                    private_members.add(m_name)
+                if meta.is_abstract:
+                    abstract_methods.add(m_name)
+                    continue
+                fn = SikharFunction(meta.func, class_env)
+                if meta.is_static:
+                    static_members[m_name] = fn
+                else:
+                    methods[m_name] = fn
+        else:
+            methods = {m.name: SikharFunction(m, class_env) for m in stmt.methods}
+
+        klass = SikharClass(
+            name=stmt.name,
+            methods=methods,
+            constructor=constructor,
+            superclass=superclass,
+            static_members=static_members,
+            private_members=private_members,
+            default_fields=default_fields,
+            abstract_methods=abstract_methods,
+            is_abstract=stmt.is_abstract,
+        )
+
+        # Enforce inherited abstract methods for concrete classes
+        if not stmt.is_abstract and superclass is not None:
+            for req in superclass.abstract_methods:
+                if klass.find_method(req) is None:
+                    raise SikharRuntimeError(
+                        f"Class '{stmt.name}' must implement abstract ('adhuro') method '{req}' from '{superclass.name}'",
+                        filename=self.filename,
+                        line=stmt.line,
+                        column=stmt.column,
+                    )
+
+        # Enforce `niyam` interface contracts
+        for iface_name in stmt.interfaces:
+            iface_val = self.current_env.get(iface_name, filename=self.filename, line=stmt.line, column=stmt.column)
+            if not isinstance(iface_val, SikharInterface):
+                raise SikharTypeError(
+                    f"'{iface_name}' after 'niyam' must be an interface",
+                    filename=self.filename,
+                    line=stmt.line,
+                    column=stmt.column,
+                )
+            for m_name, m_arity in iface_val.required_methods:
+                found = klass.find_method(m_name)
+                if found is None:
+                    raise SikharRuntimeError(
+                        f"Class '{stmt.name}' does not implement method '{m_name}' required by niyam '{iface_name}'",
+                        filename=self.filename,
+                        line=stmt.line,
+                        column=stmt.column,
+                    )
+                if found.arity != m_arity:
+                    raise SikharTypeError(
+                        f"Method '{m_name}' in '{stmt.name}' expects {found.arity} args, niyam '{iface_name}' requires {m_arity}",
+                        filename=self.filename,
+                        line=stmt.line,
+                        column=stmt.column,
+                    )
+
+        self.current_env.define(stmt.name, klass)
+
     def _execute_return(self, stmt: ReturnStatement) -> None:
         val = None
         if stmt.value is not None:
@@ -326,17 +464,37 @@ class Interpreter:
 
     def _execute_try_catch(self, stmt: TryStatement) -> Any:
         try:
-            return self.execute_block(stmt.try_block)
-        except SikharUserThrowError as err:
-            catch_env = Environment(parent=self.current_env)
-            if stmt.catch_var:
-                catch_env.define(stmt.catch_var, err.thrown_value)
-            return self.execute_block(stmt.catch_block, catch_env)
-        except SikharRuntimeError as err:
-            catch_env = Environment(parent=self.current_env)
-            if stmt.catch_var:
-                catch_env.define(stmt.catch_var, err.message)
-            return self.execute_block(stmt.catch_block, catch_env)
+            try:
+                return self.execute_block(stmt.try_block)
+            except SikharUserThrowError as err:
+                if stmt.catch_block is None:
+                    raise
+                catch_env = Environment(parent=self.current_env)
+                if stmt.catch_var:
+                    catch_env.define(stmt.catch_var, err.thrown_value)
+                return self.execute_block(stmt.catch_block, catch_env)
+            except SikharRuntimeError as err:
+                if stmt.catch_block is None:
+                    raise
+                catch_env = Environment(parent=self.current_env)
+                if stmt.catch_var:
+                    catch_env.define(stmt.catch_var, err.message)
+                return self.execute_block(stmt.catch_block, catch_env)
+        finally:
+            if stmt.finally_block is not None:
+                self.execute_block(stmt.finally_block)
+
+    def _execute_match(self, stmt: MatchStatement) -> Any:
+        subject_val = self.evaluate(stmt.subject)
+        for arm in stmt.arms:
+            if arm.pattern is None:
+                return self.execute_block(arm.body)
+            pattern_val = self.evaluate(arm.pattern)
+            if type(subject_val) is type(pattern_val) and subject_val == pattern_val:
+                return self.execute_block(arm.body)
+            if isinstance(subject_val, (int, float)) and not isinstance(subject_val, bool) and isinstance(pattern_val, (int, float)) and not isinstance(pattern_val, bool) and subject_val == pattern_val:
+                return self.execute_block(arm.body)
+        return None
 
     def _execute_throw(self, stmt: ThrowStatement) -> None:
         val = self.evaluate(stmt.expression)
@@ -453,11 +611,29 @@ class Interpreter:
                     source_line=source_line,
                 )
 
+        elif isinstance(expr, SliceExpression):
+            target = self.evaluate(expr.target)
+            if not isinstance(target, (list, str)):
+                raise SikharTypeError(
+                    f"Cannot slice type '{type(target).__name__}' (expected list or text)",
+                    filename=self.filename,
+                    line=expr.line,
+                    column=expr.column,
+                    source_line=source_line,
+                )
+            start = self.evaluate(expr.start) if expr.start is not None else None
+            end = self.evaluate(expr.end) if expr.end is not None else None
+            step = self.evaluate(expr.step) if expr.step is not None else None
+            return target[start:end:step]
+
         elif isinstance(expr, MemberExpression):
             target = self.evaluate(expr.target)
             prop = expr.property_name
-            if isinstance(target, SikharModule):
+            if isinstance(target, (SikharModule, SikharClass)):
                 return target.get_member(prop, line=expr.line, col=expr.column, filename=self.filename)
+            elif isinstance(target, SikharInstance):
+                allow_priv = isinstance(expr.target, ThisExpression)
+                return target.get_member(prop, line=expr.line, col=expr.column, filename=self.filename, allow_private=allow_priv)
             elif isinstance(target, dict):
                 if prop in target:
                     return target[prop]
@@ -471,6 +647,28 @@ class Interpreter:
                 column=expr.column,
                 source_line=source_line,
             )
+
+        elif isinstance(expr, ThisExpression):
+            return self.current_env.get(
+                "yo",
+                filename=self.filename,
+                line=expr.line,
+                column=expr.column,
+                source_line=source_line,
+            )
+
+        elif isinstance(expr, SuperExpression):
+            parent_cls = self.current_env.get("parent", filename=self.filename, line=expr.line, column=expr.column)
+            this_inst = self.current_env.get("yo", filename=self.filename, line=expr.line, column=expr.column)
+            if expr.method_name in ("suruwat", "nirmaan"):
+                ctor = parent_cls.find_constructor()
+                if ctor is None:
+                    raise SikharRuntimeError(f"Parent class '{parent_cls.name}' has no constructor", filename=self.filename, line=expr.line, column=expr.column)
+                return SikharBoundMethod(this_inst, ctor)
+            method = parent_cls.find_method(expr.method_name)
+            if method is None:
+                raise SikharRuntimeError(f"Parent class '{parent_cls.name}' has no method '{expr.method_name}'", filename=self.filename, line=expr.line, column=expr.column)
+            return SikharBoundMethod(this_inst, method)
 
         elif isinstance(expr, ImportExpression):
             from ..runtime.module_loader import MODULE_LOADER
@@ -725,7 +923,19 @@ class Interpreter:
                 source_line=source_line,
             )
 
-        if callee.arity != -1 and len(args) != callee.arity:
+        if isinstance(callee, SikharFunction) or hasattr(callee, "min_arity"):
+            min_a = callee.min_arity
+            max_a = callee.arity
+            if len(args) < min_a or len(args) > max_a:
+                expected_str = f"{min_a}..{max_a}" if min_a != max_a else f"{max_a}"
+                raise SikharTypeError(
+                    f"Function '{callee.name}' expects {expected_str} arguments, got {len(args)}",
+                    filename=self.filename,
+                    line=expr.line,
+                    column=expr.column,
+                    source_line=self._get_source_line(expr.line),
+                )
+        elif callee.arity != -1 and len(args) != callee.arity:
             raise SikharTypeError(
                 f"Function '{getattr(callee, 'name', 'kaam')}' expects {callee.arity} arguments, but got {len(args)}",
                 filename=self.filename,

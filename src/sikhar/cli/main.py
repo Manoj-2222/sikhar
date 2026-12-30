@@ -135,7 +135,13 @@ def check_file(file_path: str) -> int:
 
     try:
         tokens = Lexer(source, str(path)).tokenize()
-        Parser(tokens, source, str(path)).parse()
+        ast = Parser(tokens, source, str(path)).parse()
+        from ..typecheck import check_program
+        type_errors = check_program(ast, source=source, filename=str(path))
+        if type_errors:
+            for err in type_errors:
+                print_error(err, source)
+            return 1
         print(f"Syntax OK: {file_path}")
         return 0
     except SikharError as err:
@@ -381,6 +387,7 @@ def build_bundle(args: List[str]) -> int:
     output_path = None
     use_vm = True
     create_wrapper = True
+    build_exe = False
 
     i = 0
     while i < len(args):
@@ -393,6 +400,9 @@ def build_bundle(args: List[str]) -> int:
             i += 1
         elif arg == "--vm":
             use_vm = True
+            i += 1
+        elif arg == "--exe":
+            build_exe = True
             i += 1
         elif arg == "--no-wrapper":
             create_wrapper = False
@@ -412,6 +422,12 @@ def build_bundle(args: List[str]) -> int:
         return 1
 
     try:
+        if build_exe:
+            from ..builder.exe import build_program_exe
+            exe_file = build_program_exe(target_file, output_path=output_path, use_vm=use_vm)
+            size_kb = exe_file.stat().st_size / 1024
+            print(f"Built standalone Windows executable: {exe_file} ({size_kb:.1f} KB)")
+            return 0
         from ..builder.bundle import build_standalone
         pyz_file, bat_file = build_standalone(
             entry_file=target_file,
@@ -517,6 +533,49 @@ def main(args: Optional[List[str]] = None) -> int:
             out_file = args[3]
         return compile_file(src_file, out_file)
 
+    if command == "wasm":
+        if len(args) < 2:
+            print("Error: Missing source file. Usage: sk wasm <file.sk> [-o <file.wasm>]", file=sys.stderr)
+            return 1
+        src_file = args[1]
+        out_file = None
+        if len(args) >= 4 and args[2] == "-o":
+            out_file = args[3]
+        try:
+            from ..wasm import compile_file_to_wasm
+            out_path = compile_file_to_wasm(src_file, out_file)
+            size = Path(out_path).stat().st_size
+            print(f"Compiled to WebAssembly: {out_path} ({size} bytes)")
+            return 0
+        except SikharError as err:
+            source = Path(src_file).read_text(encoding="utf-8") if Path(src_file).exists() else ""
+            print_error(err, source)
+            return 1
+        except Exception as e:
+            print(f"Error compiling to WASM: {e}", file=sys.stderr)
+            return 1
+
+    if command == "playground":
+        port = 8080
+        open_browser = True
+        i = 1
+        while i < len(args):
+            if args[i] == "--port" and i + 1 < len(args):
+                port = int(args[i + 1])
+                i += 2
+            elif args[i] == "--no-open":
+                open_browser = False
+                i += 1
+            else:
+                i += 1
+        from ..playground import start_playground
+        return start_playground(port=port, open_browser=open_browser)
+
+    if command == "idle":
+        initial_file = args[1] if len(args) >= 2 else None
+        from ..idle import launch_idle
+        return launch_idle(initial_file=initial_file)
+
     if command == "dis":
         if len(args) < 2:
             print("Error: Missing file argument for 'dis'. Usage: sk dis <file.sk|file.skc>", file=sys.stderr)
@@ -562,10 +621,13 @@ Usage:
 
 Commands:
   run [--vm] <file>       Execute a Sikhar source (.sk) or bytecode (.skc) file
-  build <file> [opt]      Build a standalone executable bundle (.pyz, .bat)
+  build <file> [--exe]    Build standalone bundle (.pyz/.bat) or single-file .exe
   serve [file|dir] [opt]  Serve a Sikhar web app or static directory (--port, --host, --vm)
   bench <file.sk> [opt]   Benchmark execution speed (AST vs VM comparison)
   compile <file.sk>       Compile Sikhar source to binary bytecode (.skc)
+  wasm <file.sk> [-o out] Compile Sikhar source directly to WebAssembly (.wasm)
+  playground [--port N]   Launch interactive browser playground (.sk + live WASM)
+  idle [file.sk]          Launch native desktop Sikhar IDLE (no browser/ports!)
   dis <file>              Disassemble source or bytecode to human-readable IR
   check <file.sk>         Check syntax and parse without running
   format [file.sk]        Format source files deterministically

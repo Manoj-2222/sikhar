@@ -1,0 +1,37 @@
+# Sikhar Roman Nepali OOP Showcase
+# Demonstrates: kaksha, bastu, suruwat, sarne, kaam, gun, khulla,
+#               gupta, yo, parent, sthir, feri, niyam, adhuro
+
+niyam Bolne {
+    kaam bol()
+}
+
+adhuro kaksha Janawar {
+    khulla gun naam = "Anjaan"
+
+    suruwat(naam) {
+        badla yo.naam = naam
+    }
+
+    adhuro kaam bol()
+}
+
+kaksha Kukur sarne Janawar niyam Bolne {
+    gupta gun jaati = "Bhote"
+
+    suruwat(naam) {
+        parent.suruwat(naam)
+    }
+
+    feri kaam bol() {
+        farka "{yo.naam} ({yo.jaati}) le bhanchha: Bhau Bhau!"
+    }
+
+    sthir kaam prajati() {
+        farka "Canis familiaris"
+    }
+}
+
+bastu k = Kukur("Tommy")
+dekha k.bol()
+dekha Kukur.prajati()

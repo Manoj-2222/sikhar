@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from sikhar.pkg.manager import (
     load_manifest,
+    load_lockfile,
     save_manifest,
     add_dependency,
     install_dependencies,
@@ -62,6 +63,77 @@ class TestPackageManager(unittest.TestCase):
             self.assertEqual(rc, 0)
             dist_zip = root / "dist" / "verified_module-1.0.0.pyz"
             self.assertTrue(dist_zip.exists())
+
+    def test_local_path_dependency_lockfile_and_import(self):
+        from sikhar.lexer.lexer import Lexer
+        from sikhar.parser.parser import Parser
+        from sikhar.interpreter.interpreter import Interpreter
+        from sikhar.vm.compiler import Compiler
+        from sikhar.vm.vm import VM
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+            lib_dir = base / "nep_math"
+            lib_dir.mkdir()
+            (lib_dir / "sikhar.toml").write_text(
+                'name = "nep_math"\nversion = "0.1.0"\nmain = "index.sk"\n',
+                encoding="utf-8",
+            )
+            (lib_dir / "index.sk").write_text(
+                'pathaau kaam joda(a, b) { farka a + b }\n'
+                'pathaau varg Pair {\n'
+                '    nirmaan(x, y) {\n'
+                '        badla yo.x = x\n'
+                '        badla yo.y = y\n'
+                '    }\n'
+                '    kaam sum() { farka yo.x + yo.y }\n'
+                '}\n',
+                encoding="utf-8",
+            )
+
+            app_dir = base / "app"
+            app_dir.mkdir()
+            (app_dir / "sikhar.toml").write_text(
+                'name = "myapp"\nversion = "1.0.0"\nmain = "main.sk"\n\n[dependencies]\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(add_dependency("nep_math", "path:../nep_math", root_dir=app_dir), 0)
+            self.assertEqual(install_dependencies(root_dir=app_dir), 0)
+
+            lock = load_lockfile(app_dir)
+            self.assertIn("nep_math", lock["packages"])
+            self.assertEqual(lock["packages"]["nep_math"]["source"], "path")
+            self.assertEqual(len(lock["packages"]["nep_math"]["hash"]), 64)
+
+            app_main = app_dir / "main.sk"
+            app_code = (
+                'aayaat nep_math\n'
+                'dekha nep_math.joda(12, 30)\n'
+                'rakha p = nep_math.Pair(4, 6)\n'
+                'dekha p.sum()\n'
+            )
+            app_main.write_text(app_code, encoding="utf-8")
+
+            tokens = Lexer(app_code, str(app_main)).tokenize()
+            ast = Parser(tokens, app_code, str(app_main)).parse()
+
+            ast_out: list[str] = []
+            Interpreter(source=app_code, filename=str(app_main), output_fn=ast_out.append).interpret(ast)
+            self.assertEqual(ast_out, ["42", "10"])
+
+            vm_out: list[str] = []
+            chunk = Compiler(str(app_main)).compile(ast)
+            VM(source=app_code, filename=str(app_main), output_fn=vm_out.append).run(chunk)
+            self.assertEqual(vm_out, ["42", "10"])
+
+    def test_missing_path_dependency_fails(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "sikhar.toml").write_text(
+                'name = "broken"\nversion = "0.1.0"\n\n[dependencies]\nghost = "path:../does_not_exist"\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(install_dependencies(root_dir=root), 1)
 
 
 if __name__ == "__main__":

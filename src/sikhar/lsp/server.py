@@ -11,7 +11,13 @@ from typing import Any, Dict, List, Optional, Tuple
 from ..lexer.lexer import Lexer
 from ..lexer.token_type import KEYWORDS
 from ..parser.parser import Parser
-from ..parser.ast_nodes import FunctionDeclaration, VariableDeclaration, ConstantDeclaration
+from ..parser.ast_nodes import (
+    FunctionDeclaration,
+    VariableDeclaration,
+    ConstantDeclaration,
+    ClassDeclaration,
+    InterfaceDeclaration,
+)
 from ..errors.error_types import SikharError
 
 KEYWORD_DOCS = {
@@ -28,8 +34,10 @@ KEYWORD_DOCS = {
     "jaari": "**jaari** (continue): Skips to the next iteration of the loop.",
     "kaam": "**kaam** (function): Defines a named function or anonymous closure.\n```sk\nkaam add(a, b) { farka a + b }\n```",
     "farka": "**farka** (return): Returns a value from a function call.",
-    "koshish": "**koshish** (try): Initiates an exception-handling block.\n```sk\nkoshish { ... } samata e { ... }\n```",
+    "koshish": "**koshish** (try): Initiates an exception-handling block.\n```sk\nkoshish { ... } samata e { ... } antya { ... }\n```",
     "samata": "**samata** (catch): Intercepts exceptions raised inside a `koshish` block.",
+    "antya": "**antya** (finally): Always executes after `koshish`/`samata`, whether an error occurred or not.",
+    "mila": "**mila** (match): Pattern-matching branching statement.\n```sk\nmila x {\n    1 => dekha \"Ek\"\n    _ => dekha \"Arko\"\n}\n```",
     "fal": "**fal** (throw): Raises an exception with an error message or object.",
     "aayaat": "**aayaat** (import): Imports a local file module or standard library namespace.\n```sk\naayaat std.math\n```",
     "pathaau": "**pathaau** (export): Exports a variable, constant, or function from a module.",
@@ -41,6 +49,22 @@ KEYWORD_DOCS = {
     "ra": "**ra** (and): Logical AND operation.",
     "wa": "**wa** (or): Logical OR operation.",
     "hoina": "**hoina** (not): Logical NOT operation.",
+    "chaina": "**chaina** (not): Logical NOT operation.",
+    "varg": "**varg** / **kaksha** (class): Defines a custom class/struct type.",
+    "kaksha": "**kaksha** (class): Defines a class.\n```sk\nkaksha Manche {\n    suruwat(naam) { badla yo.naam = naam }\n}\n```",
+    "bastu": "**bastu** (object): Declares an object/instance variable.\n```sk\nbastu ram = Manche(\"Ram\")\n```",
+    "suruwat": "**suruwat** (constructor): Initializes a new `kaksha` object.",
+    "nirmaan": "**nirmaan** (constructor alias): Same as `suruwat`.",
+    "sarne": "**sarne** (extends/inheritance): Inherits from a parent `kaksha`.",
+    "parent": "**parent** (super): Calls a parent class constructor or method.",
+    "gun": "**gun** (property): Declares a field/property inside a `kaksha`.",
+    "khulla": "**khulla** (public): Marks a member as publicly accessible (default).",
+    "gupta": "**gupta** (private): Restricts member access to inside the `kaksha`.",
+    "sthir": "**sthir** (static): Declares a class-level property or method.",
+    "feri": "**feri** (override): Explicitly overrides a parent class method.",
+    "niyam": "**niyam** (interface): Declares an interface contract that a `kaksha` must implement.",
+    "adhuro": "**adhuro** (abstract): Declares an abstract `kaksha` or `kaam`.",
+    "yo": "**yo** (self/this): Refers to the current object instance.",
 }
 
 
@@ -96,7 +120,20 @@ class SikharLanguageServer:
         diagnostics = []
         try:
             tokens = Lexer(text, uri).tokenize()
-            Parser(tokens, text, uri).parse()
+            ast = Parser(tokens, text, uri).parse()
+            from ..typecheck import check_program
+            for err in check_program(ast, source=text, filename=uri):
+                line = max(0, err.line - 1)
+                col = max(0, err.column - 1)
+                diagnostics.append({
+                    "range": {
+                        "start": {"line": line, "character": col},
+                        "end": {"line": line, "character": col + 1},
+                    },
+                    "severity": 1,  # Error
+                    "source": "sikhar-typecheck",
+                    "message": err.message,
+                })
         except SikharError as err:
             line = max(0, err.line - 1)
             col = max(0, err.column - 1)
@@ -137,6 +174,8 @@ class SikharLanguageServer:
                         "triggerCharacters": [".", " "],
                     },
                     "documentSymbolProvider": True,
+                    "definitionProvider": True,
+                    "documentFormattingProvider": True,
                 },
                 "serverInfo": {
                     "name": "sikhar-lsp",
@@ -254,6 +293,32 @@ class SikharLanguageServer:
                                     "end": {"line": stmt.line - 1, "character": stmt.column + len(stmt.name)},
                                 },
                             })
+                        elif isinstance(stmt, ClassDeclaration):
+                            symbols.append({
+                                "name": stmt.name,
+                                "kind": 5,  # Class
+                                "range": {
+                                    "start": {"line": stmt.line - 1, "character": stmt.column - 1},
+                                    "end": {"line": stmt.line - 1, "character": stmt.column + len(stmt.name)},
+                                },
+                                "selectionRange": {
+                                    "start": {"line": stmt.line - 1, "character": stmt.column - 1},
+                                    "end": {"line": stmt.line - 1, "character": stmt.column + len(stmt.name)},
+                                },
+                            })
+                        elif isinstance(stmt, InterfaceDeclaration):
+                            symbols.append({
+                                "name": stmt.name,
+                                "kind": 11,  # Interface
+                                "range": {
+                                    "start": {"line": stmt.line - 1, "character": stmt.column - 1},
+                                    "end": {"line": stmt.line - 1, "character": stmt.column + len(stmt.name)},
+                                },
+                                "selectionRange": {
+                                    "start": {"line": stmt.line - 1, "character": stmt.column - 1},
+                                    "end": {"line": stmt.line - 1, "character": stmt.column + len(stmt.name)},
+                                },
+                            })
                         elif isinstance(stmt, (VariableDeclaration, ConstantDeclaration)):
                             symbols.append({
                                 "name": stmt.name,
@@ -271,9 +336,91 @@ class SikharLanguageServer:
                     pass
             self.send_response(msg_id, symbols)
 
+        elif method == "textDocument/definition":
+            doc = params.get("textDocument", {})
+            uri = doc.get("uri", "")
+            pos = params.get("position", {})
+            line_idx = int(pos.get("line", 0))
+            char_idx = int(pos.get("character", 0))
+            result = None
+            if uri in self.documents:
+                text = self.documents[uri]
+                word = self._word_at_position(text, line_idx, char_idx)
+                if word:
+                    try:
+                        tokens = Lexer(text, uri).tokenize()
+                        ast = Parser(tokens, text, uri).parse()
+                        for stmt in ast.statements:
+                            if isinstance(
+                                stmt,
+                                (
+                                    FunctionDeclaration,
+                                    VariableDeclaration,
+                                    ConstantDeclaration,
+                                    ClassDeclaration,
+                                    InterfaceDeclaration,
+                                ),
+                            ) and stmt.name == word:
+                                result = {
+                                    "uri": uri,
+                                    "range": {
+                                        "start": {"line": max(0, stmt.line - 1), "character": max(0, stmt.column - 1)},
+                                        "end": {"line": max(0, stmt.line - 1), "character": max(0, stmt.column - 1) + len(word)},
+                                    },
+                                }
+                                break
+                    except Exception:
+                        pass
+            self.send_response(msg_id, result)
+
+        elif method == "textDocument/formatting":
+            doc = params.get("textDocument", {})
+            uri = doc.get("uri", "")
+            edits = []
+            if uri in self.documents:
+                text = self.documents[uri]
+                try:
+                    from ..formatter.formatter import Formatter
+                    formatted = Formatter().format_code(text, uri)
+                    lines = text.splitlines()
+                    end_line = len(lines)
+                    end_char = len(lines[-1]) if lines else 0
+                    edits.append({
+                        "range": {
+                            "start": {"line": 0, "character": 0},
+                            "end": {"line": end_line, "character": end_char},
+                        },
+                        "newText": formatted,
+                    })
+                except Exception:
+                    pass
+            self.send_response(msg_id, edits)
+
         elif msg_id is not None:
             # Unsupported request
             self.send_response(msg_id, None)
+
+    @staticmethod
+    def _word_at_position(text: str, line_idx: int, char_idx: int) -> str:
+        lines = text.splitlines()
+        if not (0 <= line_idx < len(lines)):
+            return ""
+        line = lines[line_idx]
+        if not line:
+            return ""
+        c = min(max(0, char_idx), len(line) - 1)
+        if not (line[c].isalnum() or line[c] == "_"):
+            if c > 0 and (line[c - 1].isalnum() or line[c - 1] == "_"):
+                c -= 1
+            else:
+                return ""
+        start = c
+        while start > 0 and (line[start - 1].isalnum() or line[start - 1] == "_"):
+            start -= 1
+        end = c + 1
+        while end < len(line) and (line[end].isalnum() or line[end] == "_"):
+            end += 1
+        return line[start:end]
 
     def run(self) -> None:
         while self.running:

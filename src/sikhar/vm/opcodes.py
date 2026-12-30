@@ -56,11 +56,16 @@ class OpCode(IntEnum):
     OP_INDEX_SET = 58
     OP_GET_MEMBER = 59
     OP_SET_MEMBER = 60
+    OP_SLICE = 61
 
     # Functions & Invocation
     OP_MAKE_FUNCTION = 65
     OP_CALL = 66
     OP_RETURN = 67
+    OP_CLOSURE = 68
+    OP_GET_UPVALUE = 69
+    OP_SET_UPVALUE = 70
+    OP_CLOSE_UPVALUE = 71
 
     # Modules & Builtins
     OP_IMPORT = 75
@@ -73,6 +78,22 @@ class OpCode(IntEnum):
     OP_PUSH_TRY = 86
     OP_POP_TRY = 87
     OP_THROW = 88
+
+    # Classes & Objects (kaksha/varg, suruwat/nirmaan, kaam, sarne, parent, sthir, gupta, feri, niyam, adhuro)
+    OP_CLASS = 90
+    OP_METHOD = 91
+    OP_CONSTRUCTOR = 92
+    OP_INHERIT = 93
+    OP_STATIC_METHOD = 94
+    OP_STATIC_FIELD = 95
+    OP_DEFAULT_FIELD = 96
+    OP_PRIVATE_MEMBER = 97
+    OP_CLASS_ABSTRACT = 98
+    OP_ABSTRACT_METHOD = 99
+    OP_CHECK_OVERRIDE = 100
+    OP_GET_SUPER = 101
+    OP_INTERFACE = 102
+    OP_CHECK_INTERFACE = 103
 
 
 OPCODE_NAMES = {op.value: op.name for op in OpCode}

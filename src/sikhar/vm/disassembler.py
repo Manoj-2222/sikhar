@@ -71,10 +71,15 @@ class Disassembler:
             OpCode.OP_LESS_EQUAL,
             OpCode.OP_INDEX_GET,
             OpCode.OP_INDEX_SET,
+            OpCode.OP_SLICE,
             OpCode.OP_RETURN,
             OpCode.OP_POP_TRY,
             OpCode.OP_THROW,
             OpCode.OP_GET_ITER,
+            OpCode.OP_CLOSE_UPVALUE,
+            OpCode.OP_CONSTRUCTOR,
+            OpCode.OP_INHERIT,
+            OpCode.OP_CLASS_ABSTRACT,
         ):
             return f"{offset:04d} {line_prefix} {op_name:<20}", offset + 1, None
 
@@ -88,6 +93,16 @@ class Disassembler:
             OpCode.OP_GET_MEMBER,
             OpCode.OP_SET_MEMBER,
             OpCode.OP_EXPORT,
+            OpCode.OP_CLASS,
+            OpCode.OP_METHOD,
+            OpCode.OP_STATIC_METHOD,
+            OpCode.OP_STATIC_FIELD,
+            OpCode.OP_DEFAULT_FIELD,
+            OpCode.OP_PRIVATE_MEMBER,
+            OpCode.OP_ABSTRACT_METHOD,
+            OpCode.OP_CHECK_OVERRIDE,
+            OpCode.OP_GET_SUPER,
+            OpCode.OP_CHECK_INTERFACE,
         ):
             const_idx = chunk.read_short(offset + 1)
             val = chunk.constants[const_idx] if const_idx < len(chunk.constants) else "<out-of-bounds>"
@@ -100,8 +115,13 @@ class Disassembler:
                 None,
             )
 
-        # Local slot operands
-        if byte_val in (OpCode.OP_GET_LOCAL, OpCode.OP_SET_LOCAL):
+        # Local / Upvalue slot operands
+        if byte_val in (
+            OpCode.OP_GET_LOCAL,
+            OpCode.OP_SET_LOCAL,
+            OpCode.OP_GET_UPVALUE,
+            OpCode.OP_SET_UPVALUE,
+        ):
             slot = chunk.read_short(offset + 1)
             return f"{offset:04d} {line_prefix} {op_name:<20} slot={slot}", offset + 3, None
 
@@ -128,6 +148,27 @@ class Disassembler:
         ):
             count = chunk.read_short(offset + 1)
             return f"{offset:04d} {line_prefix} {op_name:<20} count={count}", offset + 3, None
+
+        # OP_CLOSURE
+        if byte_val == OpCode.OP_CLOSURE:
+            const_idx = chunk.read_short(offset + 1)
+            func_val = chunk.constants[const_idx] if const_idx < len(chunk.constants) else None
+            cursor = offset + 3
+            uv_parts: List[str] = []
+            if isinstance(func_val, BytecodeFunction):
+                func_ref = func_val
+                for _ in range(getattr(func_val, "upvalue_count", 0)):
+                    if cursor + 2 < chunk.count:
+                        is_local = bool(chunk.code[cursor])
+                        uv_idx = chunk.read_short(cursor + 1)
+                        uv_parts.append(f"{'local' if is_local else 'upvalue'}:{uv_idx}")
+                        cursor += 3
+            uv_desc = f" [{', '.join(uv_parts)}]" if uv_parts else ""
+            return (
+                f"{offset:04d} {line_prefix} {op_name:<20} {const_idx:4d} ({repr(func_val)}){uv_desc}",
+                cursor,
+                func_ref,
+            )
 
         # OP_MAKE_FUNCTION
         if byte_val == OpCode.OP_MAKE_FUNCTION:

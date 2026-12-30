@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sikhar Studio — Dev IDE (.sk)</title>
+  <style>
+    :root {
+      --bg-app: #14171f;
+      --bg-panel: #1b1f2a;
+      --bg-bar: #222736;
+      --bg-editor: #10131a;
+      --bg-hover: #2b3144;
+      --border: #30374d;
+      --text: #e6eaf4;
+      --muted: #8f98ad;
+      --accent: #38bdf8;
+      --accent-dark: #0369a1;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #fb7185;
+      --tab-active: #10131a;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg-app);
+      color: var(--text);
+      font-family: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+      font-size: 13px;
+      overflow: hidden;
+    }
+    .ide {
+      display: grid;
+      grid-template-rows: 28px 40px 1fr 24px;
+      height: 100vh;
+    }
+
+    /* 1. Top Menu Bar (Dev-C++ style) */
+    .menubar {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding: 0 8px;
+      background: #181c26;
+      border-bottom: 1px solid var(--border);
+      user-select: none;
+    }
+    .menu-brand {
+      font-weight: 700;
+      color: var(--accent);
+      margin-right: 10px;
+      font-size: 12.5px;
+      letter-spacing: 0.2px;
+    }
+    .menu-item {
+      position: relative;
+      padding: 4px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+      color: var(--text);
+    }
+    .menu-item:hover { background: var(--bg-hover); }
+    .dropdown {
+      display: none;
+      position: absolute;
+      top: 100%;
+      left: 0;
+      min-width: 210px;
+      background: var(--bg-bar);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 0;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+      z-index: 50;
+    }
+    .menu-item:hover .dropdown { display: block; }
+    .dd-btn {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      padding: 6px 14px;
+      font-size: 12.5px;
+      cursor: pointer;
+      text-align: left;
+    }
+    .dd-btn:hover { background: var(--accent-dark); }
+    .dd-btn span.key { color: var(--muted); font-size: 11px; }
+    .dd-sep { height: 1px; background: var(--border); margin: 4px 8px; }
+
+    /* 2. Icon Toolbar */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 10px;
+      background: var(--bg-bar);
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+    }
+    .tb-btn, .tb-select {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: #1a1e2a;
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .tb-btn:hover { background: var(--bg-hover); }
+    .tb-btn.primary {
+      background: #0284c7;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    .tb-btn.primary:hover { filter: brightness(1.1); }
+    .tb-btn.compile {
+      background: #0f766e;
+      border-color: #2dd4bf;
+    }
+    .tb-sep { width: 1px; height: 22px; background: var(--border); margin: 0 3px; }
+    .tb-spacer { flex: 1; }
+    .tb-badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(56,189,248,0.4);
+      background: rgba(56,189,248,0.12);
+      color: var(--accent);
+    }
+
+    /* 3. Workspace Grid (Sidebar + Editor/Bottom Console) */
+    .workspace {
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      min-height: 0;
+    }
+    .workspace.no-sidebar { grid-template-columns: 0 1fr; }
+    .workspace.no-sidebar .sidebar { display: none; }
+
+    /* Left Project & Keywords Sidebar */
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-panel);
+      border-right: 1px solid var(--border);
+      min-height: 0;
+      overflow: hidden;
+    }
+    .sb-section-title {
+      padding: 7px 12px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      color: var(--muted);
+      background: #171b24;
+      border-bottom: 1px solid var(--border);
+      border-top: 1px solid var(--border);
+    }
+    .sb-section-title:first-child { border-top: none; }
+    .sb-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 0;
+    }
+    .sb-file {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 14px;
+      cursor: pointer;
+      color: var(--text);
+      font-size: 12.5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sb-file:hover { background: var(--bg-hover); }
+    .sb-file .ext { color: var(--accent); font-family: monospace; font-size: 11px; }
+    .kw-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 8px;
+      max-height: 155px;
+      overflow-y: auto;
+      background: #161922;
+    }
+    .kw-chip {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: #202534;
+      color: #7dd3fc;
+      cursor: pointer;
+    }
+    .kw-chip:hover { background: var(--accent-dark); color: #fff; }
+
+    /* Right Split: Editor + Bottom Console */
+    .main-area {
+      display: grid;
+      grid-template-rows: 1fr 220px;
+      min-height: 0;
+      min-width: 0;
+    }
+    .main-area.no-console { grid-template-rows: 1fr 0; }
+    .main-area.no-console .console-pane { display: none; }
+
+    /* Editor Tabs & Code Area */
+    .editor-pane {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: var(--bg-editor);
+    }
+    .tabs-bar {
+      display: flex;
+      align-items: center;
+      background: #181c26;
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+      height: 32px;
+      flex-shrink: 0;
+    }
+    .doc-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 100%;
+      padding: 0 12px;
+      font-size: 12.5px;
+      color: var(--muted);
+      border-right: 1px solid var(--border);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .doc-tab.active {
+      background: var(--tab-active);
+      color: var(--text);
+      border-top: 2px solid var(--accent);
+    }
+    .doc-tab .close {
+      font-size: 13px;
+      opacity: 0.6;
+      padding: 0 2px;
+    }
+    .doc-tab .close:hover { opacity: 1; color: var(--err); }
+    .doc-add {
+      padding: 0 10px;
+      cursor: pointer;
+      color: var(--muted);
+      font-size: 16px;
+    }
+    .doc-add:hover { color: var(--text); }
+
+    .editor-wrap {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 52px 1fr;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .gutter {
+      background: #141821;
+      border-right: 1px solid #242a3b;
+      color: #5d667d;
+      font-family: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
+      font-size: 13.5px;
+      line-height: 1.55;
+      text-align: right;
+      padding: 12px 8px 12px 0;
+      overflow: hidden;
+      user-select: none;
+      white-space: pre;
+    }
+    textarea#editor {
+      width: 100%;
+      height: 100%;
+      border: none;
+      outline: none;
+      resize: none;
+      background: var(--bg-editor);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
+      font-size: 13.5px;
+      line-height: 1.55;
+      padding: 12px 16px;
+      tab-size: 4;
+      overflow: auto;
+      white-space: pre;
+    }
+
+    /* Bottom Console (Dev-C++ Compiler / Resources / Output Tabs) */
+    .console-pane {
+      display: flex;
+      flex-direction: column;
+      border-top: 2px solid var(--border);
+      background: #13161f;
+      min-height: 0;
+    }
+    .console-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      height: 30px;
+      padding-right: 10px;
+      flex-shrink: 0;
+    }
+    .ctab-group { display: flex; height: 100%; }
+    .ctab {
+      display: inline-flex;
+      align-items: center;
+      padding: 0 14px;
+      font-size: 12px;
+      color: var(--muted);
+      cursor: pointer;
+      border-right: 1px solid var(--border);
+    }
+    .ctab.active {
+      background: #13161f;
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .console-body {
+      flex: 1;
+      overflow: auto;
+      padding: 10px 14px;
+      margin: 0;
+      font-family: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
+      font-size: 12.8px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+    }
+    .ok { color: var(--ok); }
+    .err { color: var(--err); }
+    .warn { color: var(--warn); }
+    .info { color: #93c5fd; }
+
+    /* 4. Status Bar */
+    .statusbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      background: #0d1016;
+      border-top: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .sb-right { display: flex; gap: 14px; }
+
+    /* Help Modal */
+    .modal-bg {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.65);
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      width: min(640px, 92vw);
+      max-height: 82vh;
+      overflow: auto;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px 20px;
+    }
+    .modal table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12.5px; }
+    .modal th, .modal td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    .modal code { color: var(--accent); font-family: ui-monospace, Consolas, monospace; }
+  </style>
+</head>
+<body>
+  <div class="ide">
+    <!-- Top Menu Bar -->
+    <div class="menubar">
+      <div class="menu-brand">🏔️ Sikhar Studio</div>
+
+      <div class="menu-item">File
+        <div class="dropdown">
+          <button class="dd-btn" onclick="newFile()">New .sk File <span class="key">Ctrl+N</span></button>
+          <button class="dd-btn" onclick="document.getElementById('openInput').click()">Open .sk File…</button>
+          <button class="dd-btn" onclick="saveCurrentFile()">Save / Download .sk <span class="key">Ctrl+S</span></button>
+          <div class="dd-sep"></div>
+          <button class="dd-btn" onclick="downloadWasm()">Export WebAssembly (.wasm)</button>
+        </div>
+      </div>
+
+      <div class="menu-item">Edit
+        <div class="dropdown">
+          <button class="dd-btn" onclick="formatCode()">Format Code <span class="key">Ctrl+Shift+F</span></button>
+          <button class="dd-btn" onclick="clearConsole()">Clear Console</button>
+        </div>
+      </div>
+
+      <div class="menu-item">Execute
+        <div class="dropdown">
+          <button class="dd-btn" onclick="runCode()">Compile &amp; Run <span class="key">F9</span></button>
+          <button class="dd-btn" onclick="compileOnly()">Compile / Type Check <span class="key">F10</span></button>
+          <div class="dd-sep"></div>
+          <button class="dd-btn" onclick="setEngine('vm')">Use Bytecode VM (.skc)</button>
+          <button class="dd-btn" onclick="setEngine('wasm')">Use WebAssembly (.wasm)</button>
+          <button class="dd-btn" onclick="setEngine('ast')">Use AST Interpreter</button>
+        </div>
+      </div>
+
+      <div class="menu-item">View
+        <div class="dropdown">
+          <button class="dd-btn" onclick="toggleSidebar()">Toggle Project Explorer</button>
+          <button class="dd-btn" onclick="toggleConsole()">Toggle Compile / Output Panel</button>
+        </div>
+      </div>
+
+      <div class="menu-item">Help
+        <div class="dropdown">
+          <button class="dd-btn" onclick="document.getElementById('helpModal').classList.add('open')">Roman Nepali Keywords Guide</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toolbar -->
+    <div class="toolbar">
+      <button class="tb-btn" onclick="newFile()" title="New File">📄 New</button>
+      <button class="tb-btn" onclick="document.getElementById('openInput').click()" title="Open .sk File">📂 Open</button>
+      <button class="tb-btn" onclick="saveCurrentFile()" title="Download .sk">💾 Save</button>
+      <button class="tb-btn" onclick="formatCode()" title="Format Code">✨ Format</button>
+      <div class="tb-sep"></div>
+      <select class="tb-select" id="engine" title="Execution Engine">
+        <option value="vm">Engine: Bytecode VM (.skc)</option>
+        <option value="wasm">Engine: WebAssembly (.wasm)</option>
+        <option value="ast">Engine: AST Interpreter</option>
+      </select>
+      <button class="tb-btn compile" onclick="compileOnly()" title="Compile &amp; Check (F10)">⚙ Compile</button>
+      <button class="tb-btn primary" onclick="runCode()" title="Compile &amp; Run (F9 / Ctrl+Enter)">▶ Run (F9)</button>
+      <button class="tb-btn" onclick="downloadWasm()" title="Export .wasm">⬇ .wasm</button>
+      <div class="tb-spacer"></div>
+      <span class="tb-badge" id="statusBadge">Sikhar v1.0.0 • .sk</span>
+    </div>
+
+    <!-- Main Workspace -->
+    <div class="workspace" id="workspace">
+      <!-- Left Sidebar -->
+      <aside class="sidebar">
+        <div class="sb-section-title">Project / Examples</div>
+        <div class="sb-list" id="fileTree"></div>
+        <div class="sb-section-title">Quick Nepali Keywords</div>
+        <div class="kw-grid" id="kwGrid"></div>
+      </aside>
+
+      <!-- Editor + Bottom Console -->
+      <div class="main-area" id="mainArea">
+        <section class="editor-pane">
+          <div class="tabs-bar" id="tabsBar"></div>
+          <div class="editor-wrap">
+            <div class="gutter" id="gutter">1</div>
+            <textarea id="editor" spellcheck="false" wrap="off"></textarea>
+          </div>
+        </section>
+
+        <section class="console-pane">
+          <div class="console-tabs">
+            <div class="ctab-group">
+              <div class="ctab active" data-ctab="out">Output Console</div>
+              <div class="ctab" data-ctab="log">Compile Log</div>
+              <div class="ctab" data-ctab="ir">Bytecode / IR</div>
+            </div>
+            <span id="metaText" style="font-size:11.5px; color:var(--muted);">Ready</span>
+          </div>
+          <pre class="console-body" id="paneOut"></pre>
+          <pre class="console-body info" id="paneLog" style="display:none;"></pre>
+          <pre class="console-body info" id="paneIr" style="display:none;"></pre>
+        </section>
+      </div>
+    </div>
+
+    <!-- Status Bar -->
+    <div class="statusbar">
+      <div id="statusMsg">Ready — Press F9 or Ctrl+Enter to compile and run</div>
+      <div class="sb-right">
+        <span id="cursorPos">Ln 1, Col 1</span>
+        <span id="engineStatus">VM</span>
+        <span>UTF-8</span>
+        <span>Sikhar (.sk)</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden file opener -->
+  <input type="file" id="openInput" accept=".sk,.txt" style="display:none;" />
+
+  <!-- Help Modal -->
+  <div class="modal-bg" id="helpModal" onclick="if(event.target===this)this.classList.remove('open')">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h3 style="margin:0;">Sikhar Roman Nepali Keywords</h3>
+        <button class="tb-btn" onclick="document.getElementById('helpModal').classList.remove('open')">✕ Close</button>
+      </div>
+      <table>
+        <tr><th>Concept</th><th>Keyword</th><th>Example</th></tr>
+        <tr><td>Variable / Const</td><td><code>rakha</code> / <code>sthayi</code> / <code>badla</code></td><td><code>rakha x: sankhya = 10</code></td></tr>
+        <tr><td>Print</td><td><code>dekha</code></td><td><code>dekha "Namaste!"</code></td></tr>
+        <tr><td>Condition</td><td><code>yadi</code> / <code>athawa</code> / <code>natra</code></td><td><code>yadi x &gt; 0 ra sacho { ... }</code></td></tr>
+        <tr><td>Pattern Match</td><td><code>mila</code></td><td><code>mila d { 1 =&gt; ... _ =&gt; ... }</code></td></tr>
+        <tr><td>Loops</td><td><code>jaba</code> / <code>ko_lagi</code> / <code>ma</code> / <code>rok</code> / <code>jaari</code></td><td><code>ko_lagi x ma [1, 2] { ... }</code></td></tr>
+        <tr><td>Function / Return</td><td><code>kaam</code> / <code>farka</code></td><td><code>kaam add(a, b = 1) { farka a + b }</code></td></tr>
+        <tr><td>Errors</td><td><code>koshish</code> / <code>samata</code> / <code>antya</code> / <code>fal</code></td><td><code>koshish { ... } antya { ... }</code></td></tr>
+        <tr><td>Class / Object</td><td><code>kaksha</code> / <code>bastu</code> / <code>suruwat</code></td><td><code>bastu k = Kukur("Tommy")</code></td></tr>
+        <tr><td>Inheritance</td><td><code>sarne</code> / <code>parent</code> / <code>feri</code></td><td><code>kaksha Kukur sarne Janawar</code></td></tr>
+        <tr><td>Members &amp; Modifiers</td><td><code>gun</code> / <code>yo</code> / <code>khulla</code> / <code>gupta</code> / <code>sthir</code></td><td><code>gupta gun rakam = 0</code></td></tr>
+        <tr><td>Interface / Abstract</td><td><code>niyam</code> / <code>adhuro</code></td><td><code>adhuro kaksha Aakar { adhuro kaam area() }</code></td></tr>
+        <tr><td>Logical Ops</td><td><code>ra</code> / <code>wa</code> / <code>hoina</code> / <code>chaina</code></td><td><code>yadi a ra hoina b { ... }</code></td></tr>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const QUICK_KEYWORDS = [
+      "rakha", "sthayi", "badla", "dekha", "yadi", "athawa", "natra",
+      "jaba", "ko_lagi", "ma", "rok", "jaari", "kaam", "farka",
+      "mila", "koshish", "samata", "antya", "fal",
+      "kaksha", "bastu", "suruwat", "sarne", "gun", "yo", "parent",
+      "khulla", "gupta", "sthir", "feri", "niyam", "adhuro",
+      "ra", "wa", "hoina", "sacho", "jutho", "khali"
+    ];
+
+    const DEFAULT_DOCS = [
+      {
+        name: "main.sk",
+        dirty: false,
+        code: `# Welcome to Sikhar Studio IDE!
+# Press F9 or Ctrl+Enter to Compile & Run.
+
+kaksha Kukur {
+    khulla gun naam = "Tommy"
+    gupta gun jaati = "Bhote"
+
+    suruwat(naam) {
+        badla yo.naam = naam
+    }
+
+    kaam bol(msg = "Bhau Bhau!") {
+        farka "{yo.naam} ({yo.jaati}) le bhanchha: {msg}"
+    }
+}
+
+bastu k = Kukur("Tommy")
+dekha k.bol()
+`
+      }
+    ];
+
+    let docs = [...DEFAULT_DOCS];
+    let activeIdx = 0;
+
+    const editor = document.getElementById("editor");
+    const gutter = document.getElementById("gutter");
+    const tabsBar = document.getElementById("tabsBar");
+    const fileTree = document.getElementById("fileTree");
+    const kwGrid = document.getElementById("kwGrid");
+    const engineSel = document.getElementById("engine");
+    const paneOut = document.getElementById("paneOut");
+    const paneLog = document.getElementById("paneLog");
+    const paneIr = document.getElementById("paneIr");
+    const metaText = document.getElementById("metaText");
+    const statusMsg = document.getElementById("statusMsg");
+    const cursorPos = document.getElementById("cursorPos");
+    const engineStatus = document.getElementById("engineStatus");
+
+    function updateGutter() {
+      const count = editor.value.split("\n").length;
+      gutter.textContent = Array.from({ length: count }, (_, i) => i + 1).join("\n");
+    }
+
+    function updateCursor() {
+      const before = editor.value.slice(0, editor.selectionStart).split("\n");
+      cursorPos.textContent = `Ln ${before.length}, Col ${before[before.length - 1].length + 1}`;
+    }
+
+    function renderTabs() {
+      tabsBar.innerHTML = "";
+      docs.forEach((doc, idx) => {
+        const t = document.createElement("div");
+        t.className = "doc-tab" + (idx === activeIdx ? " active" : "");
+        t.innerHTML = `<span>${doc.name}${doc.dirty ? " •" : ""}</span>`;
+        t.onclick = () => switchTab(idx);
+        if (docs.length > 1) {
+          const x = document.createElement("span");
+          x.className = "close";
+          x.textContent = "×";
+          x.onclick = (e) => { e.stopPropagation(); closeTab(idx); };
+          t.appendChild(x);
+        }
+        tabsBar.appendChild(t);
+      });
+      const add = document.createElement("div");
+      add.className = "doc-add";
+      add.textContent = "+";
+      add.title = "New .sk File";
+      add.onclick = newFile;
+      tabsBar.appendChild(add);
+    }
+
+    function switchTab(idx) {
+      docs[activeIdx].code = editor.value;
+      activeIdx = idx;
+      editor.value = docs[activeIdx].code;
+      updateGutter();
+      updateCursor();
+      renderTabs();
+    }
+
+    function closeTab(idx) {
+      docs.splice(idx, 1);
+      if (activeIdx >= docs.length) activeIdx = docs.length - 1;
+      editor.value = docs[activeIdx].code;
+      updateGutter();
+      renderTabs();
+    }
+
+    function newFile() {
+      docs[activeIdx].code = editor.value;
+      const n = docs.length + 1;
+      docs.push({ name: `untitled_${n}.sk`, dirty: false, code: '# New Sikhar file\ndekha "Namaste!"\n' });
+      activeIdx = docs.length - 1;
+      editor.value = docs[activeIdx].code;
+      updateGutter();
+      renderTabs();
+    }
+
+    function openOrSwitch(name, code) {
+      const existing = docs.findIndex((d) => d.name === name);
+      if (existing >= 0) { switchTab(existing); return; }
+      docs[activeIdx].code = editor.value;
+      docs.push({ name, dirty: false, code });
+      activeIdx = docs.length - 1;
+      editor.value = code;
+      updateGutter();
+      renderTabs();
+      statusMsg.textContent = `Opened ${name}`;
+    }
+
+    function saveCurrentFile() {
+      const doc = docs[activeIdx];
+      doc.code = editor.value;
+      doc.dirty = false;
+      renderTabs();
+      const blob = new Blob([doc.code], { type: "text/plain;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = doc.name;
+      a.click();
+      statusMsg.textContent = `Downloaded ${doc.name}`;
+    }
+
+    function switchConsoleTab(name) {
+      document.querySelectorAll(".ctab").forEach((c) => c.classList.toggle("active", c.dataset.ctab === name));
+      paneOut.style.display = name === "out" ? "block" : "none";
+      paneLog.style.display = name === "log" ? "block" : "none";
+      paneIr.style.display = name === "ir" ? "block" : "none";
+    }
+
+    document.querySelectorAll(".ctab").forEach((c) => {
+      c.onclick = () => switchConsoleTab(c.dataset.ctab);
+    });
+
+    function clearConsole() {
+      paneOut.textContent = "";
+      paneLog.textContent = "";
+      paneIr.textContent = "";
+      metaText.textContent = "Cleared";
+    }
+
+    function setEngine(mode) {
+      engineSel.value = mode;
+      engineStatus.textContent = mode.toUpperCase();
+      statusMsg.textContent = `Switched engine to ${mode.toUpperCase()}`;
+    }
+    engineSel.onchange = () => setEngine(engineSel.value);
+
+    function toggleSidebar() { document.getElementById("workspace").classList.toggle("no-sidebar"); }
+    function toggleConsole() { document.getElementById("mainArea").classList.toggle("no-console"); }
+
+    async function formatCode() {
+      const res = await fetch("/api/format", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: editor.value }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        editor.value = data.code;
+        docs[activeIdx].code = data.code;
+        updateGutter();
+        statusMsg.textContent = "Formatted successfully";
+      } else {
+        paneLog.textContent = (data.errors || ["Format error"]).join("\n");
+        switchConsoleTab("log");
+      }
+    }
+
+    async function compileOnly() {
+      const mode = engineSel.value;
+      const code = editor.value;
+      paneLog.textContent = `[Compile] Target: ${mode.toUpperCase()} (${docs[activeIdx].name})\n`;
+      if (mode === "wasm") {
+        const res = await fetch("/api/wasm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code }),
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          paneLog.className = "console-body err";
+          paneLog.textContent += (err.errors || ["WASM compile failed"]).join("\n");
+          switchConsoleTab("log");
+          statusMsg.textContent = "Compile failed";
+          return;
+        }
+        const bytes = res.headers.get("X-Wasm-Bytes");
+        const ms = res.headers.get("X-Compile-Ms");
+        paneLog.className = "console-body ok";
+        paneLog.textContent += `✓ Compiled cleanly to WebAssembly (${bytes} bytes in ${ms} ms)\n`;
+        paneIr.textContent = `Binary format: W3C WebAssembly v1 (.wasm)\nSize: ${bytes} bytes\nExternal toolchain: NONE (pure Python emitter)`;
+        statusMsg.textContent = `Compiled (${bytes} B)`;
+      } else {
+        const res = await fetch("/api/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code, engine: mode }),
+        });
+        const data = await res.json();
+        paneIr.textContent = data.disassembly || "(AST mode has no bytecode)";
+        if (data.ok) {
+          paneLog.className = "console-body ok";
+          paneLog.textContent += `✓ Lexer → Parser → TypeCheck → Optimizer → OK (${data.duration_ms} ms)\n`;
+          statusMsg.textContent = "Compile OK";
+        } else {
+          paneLog.className = "console-body err";
+          paneLog.textContent += (data.errors || []).join("\n");
+          statusMsg.textContent = "Compile error";
+        }
+      }
+      switchConsoleTab("log");
+    }
+
+    async function runCode() {
+      const mode = engineSel.value;
+      const code = editor.value;
+      paneOut.className = "console-body";
+      paneOut.textContent = "Running...";
+      paneLog.className = "console-body info";
+      paneLog.textContent = `[Build] Running ${docs[activeIdx].name} on ${mode.toUpperCase()}...\n`;
+      statusMsg.textContent = `Running on ${mode.toUpperCase()}...`;
+
+      if (mode === "wasm") {
+        const res = await fetch("/api/wasm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code }),
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          paneOut.className = "console-body err";
+          paneOut.textContent = (err.errors || ["WASM compile error"]).join("\n");
+          paneLog.className = "console-body err";
+          paneLog.textContent += paneOut.textContent;
+          metaText.textContent = "WASM error";
+          statusMsg.textContent = "WASM compile error";
+          return;
+        }
+        const compileMs = res.headers.get("X-Compile-Ms") || "?";
+        const sizeBytes = res.headers.get("X-Wasm-Bytes") || "?";
+        const buf = await res.arrayBuffer();
+        const lines = [];
+        const dec = new TextDecoder("utf-8");
+        let memory = null;
+        const t0 = performance.now();
+        const { instance } = await WebAssembly.instantiate(buf, {
+          env: {
+            dekha: (x) => lines.push(String(x)),
+            dekha_str: (ptr, len) => lines.push(dec.decode(new Uint8Array(memory.buffer, ptr, len))),
+          },
+        });
+        memory = instance.exports.memory;
+        instance.exports.main();
+        const runMs = (performance.now() - t0).toFixed(2);
+        paneOut.className = "console-body ok";
+        paneOut.textContent = lines.join("\n") || "(no output)";
+        paneLog.className = "console-body ok";
+        paneLog.textContent += `✓ Compiled: ${sizeBytes} B in ${compileMs} ms\n✓ Executed in browser V8/WASM: ${runMs} ms\n✓ Exit code: 0`;
+        paneIr.textContent = `Target: WebAssembly v1 (.wasm)\nSize: ${sizeBytes} bytes\nLinear Memory: 1–16 pages (64 KiB – 1 MiB)\nExports: memory, main, top-level kaam functions`;
+        metaText.textContent = `WASM • ${sizeBytes} B • ${runMs} ms`;
+        statusMsg.textContent = `Finished in ${runMs} ms (Exit 0)`;
+      } else {
+        const res = await fetch("/api/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code, engine: mode }),
+        });
+        const data = await res.json();
+        paneIr.textContent = data.disassembly || "(AST mode has no bytecode)";
+        if (data.ok) {
+          paneOut.className = "console-body ok";
+          paneOut.textContent = data.output || "(no output)";
+          paneLog.className = "console-body ok";
+          paneLog.textContent += `✓ TypeCheck passed\n✓ Executed on ${mode.toUpperCase()} in ${data.duration_ms} ms\n✓ Exit code: 0`;
+          metaText.textContent = `${mode.toUpperCase()} • ${data.duration_ms} ms`;
+          statusMsg.textContent = `Finished in ${data.duration_ms} ms (Exit 0)`;
+        } else {
+          paneOut.className = "console-body err";
+          paneOut.textContent = [data.output, ...(data.errors || [])].filter(Boolean).join("\n");
+          paneLog.className = "console-body err";
+          paneLog.textContent += (data.errors || []).join("\n");
+          metaText.textContent = `${mode.toUpperCase()} error`;
+          statusMsg.textContent = "Execution failed";
+        }
+      }
+      switchConsoleTab("out");
+    }
+
+    async function downloadWasm() {
+      const res = await fetch("/api/wasm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: editor.value }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        paneLog.className = "console-body err";
+        paneLog.textContent = (err.errors || ["WASM export failed"]).join("\n");
+        switchConsoleTab("log");
+        return;
+      }
+      const blob = await res.blob();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = docs[activeIdx].name.replace(/\.sk$/i, "") + ".wasm";
+      a.click();
+      statusMsg.textContent = `Exported ${a.download}`;
+    }
+
+    // Load real examples/*.sk into the Project Explorer
+    async function loadExamples() {
+      try {
+        const res = await fetch("/api/examples");
+        const data = await res.json();
+        fileTree.innerHTML = "";
+        (data.examples || []).forEach((ex) => {
+          const item = document.createElement("div");
+          item.className = "sb-file";
+          item.innerHTML = `<span class="ext">.sk</span><span>${ex.name}</span>`;
+          item.onclick = () => openOrSwitch(ex.name, ex.code);
+          fileTree.appendChild(item);
+        });
+        if (!data.examples || data.examples.length === 0) {
+          fileTree.innerHTML = `<div style="padding:10px 14px; color:var(--muted); font-size:12px;">No examples/ folder found</div>`;
+        }
+      } catch {
+        fileTree.innerHTML = `<div style="padding:10px 14px; color:var(--muted); font-size:12px;">Open a .sk file via File → Open</div>`;
+      }
+    }
+
+    // Populate quick Roman Nepali keywords
+    QUICK_KEYWORDS.forEach((kw) => {
+      const chip = document.createElement("span");
+      chip.className = "kw-chip";
+      chip.textContent = kw;
+      chip.onclick = () => {
+        const s = editor.selectionStart;
+        const e = editor.selectionEnd;
+        editor.value = editor.value.slice(0, s) + kw + " " + editor.value.slice(e);
+        editor.selectionStart = editor.selectionEnd = s + kw.length + 1;
+        editor.focus();
+        docs[activeIdx].dirty = true;
+        updateGutter();
+        renderTabs();
+      };
+      kwGrid.appendChild(chip);
+    });
+
+    // Editor events
+    editor.addEventListener("input", () => {
+      docs[activeIdx].code = editor.value;
+      docs[activeIdx].dirty = true;
+      updateGutter();
+      updateCursor();
+      renderTabs();
+    });
+    editor.addEventListener("scroll", () => { gutter.scrollTop = editor.scrollTop; });
+    editor.addEventListener("click", updateCursor);
+    editor.addEventListener("keyup", updateCursor);
+    editor.addEventListener("keydown", (e) => {
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const s = editor.selectionStart;
+        editor.value = editor.value.slice(0, s) + "    " + editor.value.slice(editor.selectionEnd);
+        editor.selectionStart = editor.selectionEnd = s + 4;
+        updateGutter();
+      } else if (e.key === "F9" || ((e.ctrlKey || e.metaKey) && e.key === "Enter")) {
+        e.preventDefault(); runCode();
+      } else if (e.key === "F10") {
+        e.preventDefault(); compileOnly();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault(); saveCurrentFile();
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f") {
+        e.preventDefault(); formatCode();
+      }
+    });
+
+    document.getElementById("openInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      openOrSwitch(file.name, await file.text());
+      e.target.value = "";
+    });
+
+    // Init
+    editor.value = docs[0].code;
+    updateGutter();
+    updateCursor();
+    renderTabs();
+    loadExamples();
+  </script>
+</body>
+</html>

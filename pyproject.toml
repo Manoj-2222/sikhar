@@ -25,6 +25,8 @@ classifiers = [
 
 [project.scripts]
 sk = "sikhar.cli.main:main"
+sikhar = "sikhar.cli.main:main"
+sikhar-idle = "sikhar.idle.app:launch_idle"
 
 [tool.setuptools.packages.find]
 where = ["src"]

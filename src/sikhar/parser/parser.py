@@ -35,10 +35,19 @@ from .ast_nodes import (
     ListLiteral,
     MapLiteral,
     IndexExpression,
+    SliceExpression,
     MemberExpression,
     ImportExpression,
     ExportStatement,
     AssertStatement,
+    ClassDeclaration,
+    ThisExpression,
+    SuperExpression,
+    PropertyDeclaration,
+    MethodDeclaration,
+    InterfaceDeclaration,
+    MatchArm,
+    MatchStatement,
 )
 
 
@@ -138,7 +147,7 @@ class Parser:
                 source_line=line_content,
             )
 
-        if curr.type == TokenType.RAKHA:
+        if curr.type in (TokenType.RAKHA, TokenType.BASTU):
             return self._parse_var_declaration()
         elif curr.type == TokenType.STHAYI:
             return self._parse_const_declaration()
@@ -160,10 +169,18 @@ class Parser:
             return ContinueStatement(line=curr.line, column=curr.column)
         elif curr.type == TokenType.KAAM:
             return self._parse_function_declaration()
+        elif curr.type in (TokenType.VARG, TokenType.KAKSHA):
+            return self._parse_class_declaration(is_abstract=False)
+        elif curr.type == TokenType.ADHURO:
+            return self._parse_class_declaration(is_abstract=True)
+        elif curr.type == TokenType.NIYAM:
+            return self._parse_interface_declaration()
         elif curr.type == TokenType.FARKA:
             return self._parse_return_statement()
         elif curr.type == TokenType.KOSHISH:
             return self._parse_try_catch_statement()
+        elif curr.type == TokenType.MILA:
+            return self._parse_match_statement()
         elif curr.type == TokenType.FAL:
             return self._parse_throw_statement()
         elif curr.type == TokenType.PATHAAU:
@@ -173,14 +190,26 @@ class Parser:
         else:
             return self._parse_expression_or_assignment()
 
+    def _parse_type_annotation(self) -> str:
+        curr = self._current()
+        if curr.type in (TokenType.IDENTIFIER, TokenType.KAAM, TokenType.KHALI):
+            tok = self._advance()
+            return str(tok.value)
+        raise SikharSyntaxError(
+            "Expected type name after ':'",
+            filename=self.filename,
+            line=curr.line,
+            column=curr.column,
+            source_line=self._get_source_line(curr.line),
+        )
+
     def _parse_var_declaration(self) -> VariableDeclaration:
         tok = self._advance()  # Consume 'rakha'
         name_tok = self._consume(TokenType.IDENTIFIER, "Expected variable name after 'rakha'")
         type_annot = None
 
         if self._match(TokenType.COLON):
-            type_tok = self._consume(TokenType.IDENTIFIER, "Expected type name after ':'")
-            type_annot = str(type_tok.value)
+            type_annot = self._parse_type_annotation()
 
         initializer = None
         if self._match(TokenType.EQUAL):
@@ -200,8 +229,7 @@ class Parser:
         type_annot = None
 
         if self._match(TokenType.COLON):
-            type_tok = self._consume(TokenType.IDENTIFIER, "Expected type name after ':'")
-            type_annot = str(type_tok.value)
+            type_annot = self._parse_type_annotation()
 
         self._consume(TokenType.EQUAL, "Constant declaration requires an initializer '='")
         initializer = self._parse_expression()
@@ -224,7 +252,7 @@ class Parser:
     def _parse_export_statement(self) -> ExportStatement:
         tok = self._advance()  # Consume 'pathaau'
         curr = self._current()
-        if curr.type in (TokenType.KAAM, TokenType.RAKHA, TokenType.STHAYI):
+        if curr.type in (TokenType.KAAM, TokenType.RAKHA, TokenType.BASTU, TokenType.STHAYI, TokenType.VARG, TokenType.KAKSHA, TokenType.ADHURO, TokenType.NIYAM):
             decl = self._parse_statement()
             return ExportStatement(line=tok.line, column=tok.column, declaration=decl)
         elif curr.type == TokenType.IDENTIFIER:
@@ -332,13 +360,27 @@ class Parser:
         name_tok = self._consume(TokenType.IDENTIFIER, "Expected function name after 'kaam'")
         self._consume(TokenType.LPAREN, "Expected '(' after function name")
         params: List[str] = []
+        defaults: dict[str, Expression] = {}
+        seen_default = False
 
         if not self._check(TokenType.RPAREN):
-            param_tok = self._consume(TokenType.IDENTIFIER, "Expected parameter name")
-            params.append(str(param_tok.value))
-            while self._match(TokenType.COMMA):
-                param_tok = self._consume(TokenType.IDENTIFIER, "Expected parameter name after ','")
-                params.append(str(param_tok.value))
+            while True:
+                param_tok = self._consume(TokenType.IDENTIFIER, "Expected parameter name")
+                p_name = str(param_tok.value)
+                params.append(p_name)
+                if self._match(TokenType.EQUAL):
+                    seen_default = True
+                    defaults[p_name] = self._parse_expression()
+                elif seen_default:
+                    raise SikharSyntaxError(
+                        f"Non-default parameter '{p_name}' cannot follow a parameter with a default value",
+                        filename=self.filename,
+                        line=param_tok.line,
+                        column=param_tok.column,
+                        source_line=self._get_source_line(param_tok.line),
+                    )
+                if not self._match(TokenType.COMMA):
+                    break
 
         self._consume(TokenType.RPAREN, "Expected ')' after parameters")
         body = self._parse_block()
@@ -348,6 +390,7 @@ class Parser:
             column=tok.column,
             name=str(name_tok.value),
             parameters=params,
+            defaults=defaults,
             body=body,
         )
 
@@ -362,20 +405,70 @@ class Parser:
         tok = self._advance()  # Consume 'koshish'
         try_block = self._parse_block()
         self._skip_newlines()
-        self._consume(TokenType.SAMATA, "Expected 'samata' after try block")
 
         catch_var = None
-        if self._check(TokenType.IDENTIFIER):
-            catch_var = str(self._advance().value)
+        catch_block = None
+        if self._match(TokenType.SAMATA):
+            if self._check(TokenType.IDENTIFIER):
+                catch_var = str(self._advance().value)
+            catch_block = self._parse_block()
+            self._skip_newlines()
 
-        catch_block = self._parse_block()
+        finally_block = None
+        if self._match(TokenType.ANTYA):
+            finally_block = self._parse_block()
+
+        if catch_block is None and finally_block is None:
+            curr = self._current()
+            raise SikharSyntaxError(
+                "Expected 'samata' or 'antya' after 'koshish' block",
+                filename=self.filename,
+                line=curr.line,
+                column=curr.column,
+                source_line=self._get_source_line(curr.line),
+            )
+
         return TryStatement(
             line=tok.line,
             column=tok.column,
             try_block=try_block,
             catch_var=catch_var,
             catch_block=catch_block,
+            finally_block=finally_block,
         )
+
+    def _parse_match_statement(self) -> MatchStatement:
+        tok = self._advance()  # Consume 'mila'
+        subject = self._parse_expression()
+        self._skip_newlines()
+        self._consume(TokenType.LBRACE, "Expected '{' before 'mila' body")
+        self._skip_newlines()
+
+        arms: List[MatchArm] = []
+        while not self._check(TokenType.RBRACE) and not self._is_at_end():
+            arm_tok = self._current()
+            pattern: Optional[Expression] = None
+            if self._check(TokenType.NATRA):
+                self._advance()
+                pattern = None
+            elif self._check(TokenType.IDENTIFIER) and str(self._current().value) == "_":
+                self._advance()
+                pattern = None
+            else:
+                pattern = self._parse_expression()
+
+            self._consume(TokenType.FAT_ARROW, "Expected '=>' after 'mila' pattern")
+            self._skip_newlines()
+            if self._check(TokenType.LBRACE):
+                body = self._parse_block()
+            else:
+                stmt = self._parse_statement()
+                body = Block(line=stmt.line, column=stmt.column, statements=[stmt])
+            arms.append(MatchArm(line=arm_tok.line, column=arm_tok.column, pattern=pattern, body=body))
+            self._skip_newlines()
+
+        self._consume(TokenType.RBRACE, "Expected '}' after 'mila' body")
+        return MatchStatement(line=tok.line, column=tok.column, subject=subject, arms=arms)
 
     def _parse_throw_statement(self) -> ThrowStatement:
         tok = self._advance()  # Consume 'fal'
@@ -482,10 +575,37 @@ class Parser:
                 rparen = self._consume(TokenType.RPAREN, "Expected ')' after arguments")
                 expr = FunctionCall(line=expr.line, column=expr.column, callee=expr, arguments=args)
             elif self._match(TokenType.LBRACKET):
-                # Indexing
-                idx = self._parse_expression()
-                self._consume(TokenType.RBRACKET, "Expected ']' after index")
-                expr = IndexExpression(line=expr.line, column=expr.column, target=expr, index=idx)
+                # Indexing or slicing: arr[i], arr[a:b], arr[:b], arr[a:], arr[a:b:s]
+                start_expr: Optional[Expression] = None
+                end_expr: Optional[Expression] = None
+                step_expr: Optional[Expression] = None
+                is_slice = False
+
+                if self._match(TokenType.COLON):
+                    is_slice = True
+                else:
+                    start_expr = self._parse_expression()
+                    if self._match(TokenType.COLON):
+                        is_slice = True
+
+                if is_slice:
+                    if not self._check(TokenType.COLON) and not self._check(TokenType.RBRACKET):
+                        end_expr = self._parse_expression()
+                    if self._match(TokenType.COLON):
+                        if not self._check(TokenType.RBRACKET):
+                            step_expr = self._parse_expression()
+                    self._consume(TokenType.RBRACKET, "Expected ']' after slice")
+                    expr = SliceExpression(
+                        line=expr.line,
+                        column=expr.column,
+                        target=expr,
+                        start=start_expr,
+                        end=end_expr,
+                        step=step_expr,
+                    )
+                else:
+                    self._consume(TokenType.RBRACKET, "Expected ']' after index")
+                    expr = IndexExpression(line=expr.line, column=expr.column, target=expr, index=start_expr)
             elif self._match(TokenType.DOT):
                 # Member access e.g. math.sqrt or file.hatau or json.sacho
                 curr = self._current()
@@ -507,6 +627,220 @@ class Parser:
 
         return expr
 
+    def _parse_class_declaration(self, is_abstract: bool = False) -> ClassDeclaration:
+        if is_abstract:
+            tok = self._advance()  # Consume 'adhuro'
+            if not self._check(TokenType.KAKSHA) and not self._check(TokenType.VARG):
+                curr = self._current()
+                raise SikharSyntaxError(
+                    "Expected 'kaksha' or 'varg' after 'adhuro'",
+                    filename=self.filename,
+                    line=curr.line,
+                    column=curr.column,
+                    source_line=self._get_source_line(curr.line),
+                )
+            self._advance()
+        else:
+            tok = self._advance()  # Consume 'kaksha' or 'varg'
+
+        name_tok = self._consume(TokenType.IDENTIFIER, "Expected class name after 'kaksha'/'varg'")
+
+        superclass: Optional[str] = None
+        if self._match(TokenType.SARNE):
+            sup_tok = self._consume(TokenType.IDENTIFIER, "Expected parent class name after 'sarne'")
+            superclass = str(sup_tok.value)
+
+        interfaces: List[str] = []
+        if self._match(TokenType.NIYAM):
+            while True:
+                iface_tok = self._consume(TokenType.IDENTIFIER, "Expected interface name after 'niyam'")
+                interfaces.append(str(iface_tok.value))
+                if not self._match(TokenType.COMMA):
+                    break
+
+        self._skip_newlines()
+        self._consume(TokenType.LBRACE, "Expected '{' before class body")
+        self._skip_newlines()
+
+        constructor: Optional[FunctionDeclaration] = None
+        properties: List[PropertyDeclaration] = []
+        methods: List[FunctionDeclaration] = []
+        method_meta: List[MethodDeclaration] = []
+
+        while not self._check(TokenType.RBRACE) and not self._is_at_end():
+            # Parse optional modifiers: khulla, gupta, sthir, feri, adhuro
+            is_private = False
+            is_static = False
+            is_override = False
+            is_method_abstract = False
+
+            while self._current().type in (
+                TokenType.KHULLA,
+                TokenType.GUPTA,
+                TokenType.STHIR,
+                TokenType.FERI,
+                TokenType.ADHURO,
+            ):
+                mod = self._advance().type
+                if mod == TokenType.GUPTA:
+                    is_private = True
+                elif mod == TokenType.KHULLA:
+                    is_private = False
+                elif mod == TokenType.STHIR:
+                    is_static = True
+                elif mod == TokenType.FERI:
+                    is_override = True
+                elif mod == TokenType.ADHURO:
+                    is_method_abstract = True
+
+            if self._check(TokenType.NIRMAAN) or self._check(TokenType.SURUWAT):
+                ctor_tok = self._advance()
+                self._consume(TokenType.LPAREN, f"Expected '(' after '{ctor_tok.value}'")
+                params: List[str] = []
+                ctor_defaults: dict[str, Expression] = {}
+                seen_default = False
+                if not self._check(TokenType.RPAREN):
+                    while True:
+                        p_tok = self._consume(TokenType.IDENTIFIER, f"Expected parameter name in '{ctor_tok.value}'")
+                        p_name = str(p_tok.value)
+                        params.append(p_name)
+                        if self._match(TokenType.EQUAL):
+                            seen_default = True
+                            ctor_defaults[p_name] = self._parse_expression()
+                        elif seen_default:
+                            raise SikharSyntaxError(
+                                f"Non-default parameter '{p_name}' cannot follow a parameter with a default value",
+                                filename=self.filename,
+                                line=p_tok.line,
+                                column=p_tok.column,
+                                source_line=self._get_source_line(p_tok.line),
+                            )
+                        if not self._match(TokenType.COMMA):
+                            break
+                self._consume(TokenType.RPAREN, f"Expected ')' after '{ctor_tok.value}' parameters")
+                self._skip_newlines()
+                body = self._parse_block()
+                constructor = FunctionDeclaration(
+                    line=ctor_tok.line,
+                    column=ctor_tok.column,
+                    name=str(ctor_tok.value),
+                    parameters=params,
+                    defaults=ctor_defaults,
+                    body=body,
+                )
+            elif self._check(TokenType.GUN):
+                prop_tok = self._advance()
+                prop_name_tok = self._consume(TokenType.IDENTIFIER, "Expected property name after 'gun'")
+                default_val: Optional[Expression] = None
+                if self._match(TokenType.EQUAL):
+                    default_val = self._parse_expression()
+                properties.append(
+                    PropertyDeclaration(
+                        line=prop_tok.line,
+                        column=prop_tok.column,
+                        name=str(prop_name_tok.value),
+                        default_value=default_val,
+                        is_private=is_private,
+                        is_static=is_static,
+                    )
+                )
+            elif self._check(TokenType.KAAM):
+                if is_method_abstract:
+                    fn_tok = self._advance()  # Consume 'kaam'
+                    m_name_tok = self._consume(TokenType.IDENTIFIER, "Expected method name after 'kaam'")
+                    self._consume(TokenType.LPAREN, "Expected '(' after method name")
+                    params = []
+                    if not self._check(TokenType.RPAREN):
+                        while True:
+                            p_tok = self._consume(TokenType.IDENTIFIER, "Expected parameter name")
+                            params.append(str(p_tok.value))
+                            if not self._match(TokenType.COMMA):
+                                break
+                    self._consume(TokenType.RPAREN, "Expected ')' after parameters")
+                    decl = FunctionDeclaration(
+                        line=fn_tok.line,
+                        column=fn_tok.column,
+                        name=str(m_name_tok.value),
+                        parameters=params,
+                        body=Block(line=fn_tok.line, column=fn_tok.column, statements=[]),
+                    )
+                    method_meta.append(
+                        MethodDeclaration(
+                            line=decl.line,
+                            column=decl.column,
+                            func=decl,
+                            is_private=is_private,
+                            is_static=is_static,
+                            is_override=is_override,
+                            is_abstract=True,
+                        )
+                    )
+                else:
+                    decl = self._parse_function_declaration()
+                    if not is_static:
+                        methods.append(decl)
+                    method_meta.append(
+                        MethodDeclaration(
+                            line=decl.line,
+                            column=decl.column,
+                            func=decl,
+                            is_private=is_private,
+                            is_static=is_static,
+                            is_override=is_override,
+                            is_abstract=False,
+                        )
+                    )
+            else:
+                curr = self._current()
+                raise SikharSyntaxError(
+                    f"Expected 'suruwat', 'nirmaan', 'gun', or 'kaam' inside 'kaksha' body, got '{curr.value}'",
+                    filename=self.filename,
+                    line=curr.line,
+                    column=curr.column,
+                    source_line=self._get_source_line(curr.line),
+                )
+            self._skip_newlines()
+
+        self._consume(TokenType.RBRACE, "Expected '}' after class body")
+        return ClassDeclaration(
+            line=tok.line,
+            column=tok.column,
+            name=str(name_tok.value),
+            superclass=superclass,
+            interfaces=interfaces,
+            constructor=constructor,
+            properties=properties,
+            methods=methods,
+            method_meta=method_meta,
+            is_abstract=is_abstract,
+        )
+
+    def _parse_interface_declaration(self) -> InterfaceDeclaration:
+        tok = self._advance()  # Consume 'niyam'
+        name_tok = self._consume(TokenType.IDENTIFIER, "Expected interface name after 'niyam'")
+        self._skip_newlines()
+        self._consume(TokenType.LBRACE, "Expected '{' before interface body")
+        self._skip_newlines()
+
+        required: List[Tuple[str, int]] = []
+        while not self._check(TokenType.RBRACE) and not self._is_at_end():
+            self._consume(TokenType.KAAM, "Expected 'kaam' method signature inside 'niyam'")
+            m_name = str(self._consume(TokenType.IDENTIFIER, "Expected method name in 'niyam'").value)
+            self._consume(TokenType.LPAREN, "Expected '(' after method name in 'niyam'")
+            arity = 0
+            if not self._check(TokenType.RPAREN):
+                while True:
+                    self._consume(TokenType.IDENTIFIER, "Expected parameter name in 'niyam'")
+                    arity += 1
+                    if not self._match(TokenType.COMMA):
+                        break
+            self._consume(TokenType.RPAREN, "Expected ')' after parameters in 'niyam'")
+            required.append((m_name, arity))
+            self._skip_newlines()
+
+        self._consume(TokenType.RBRACE, "Expected '}' after interface body")
+        return InterfaceDeclaration(line=tok.line, column=tok.column, name=str(name_tok.value), required_methods=required)
+
     def _parse_primary(self) -> Expression:
         curr = self._current()
 
@@ -525,6 +859,25 @@ class Parser:
 
         if self._match(TokenType.NULL):
             return Literal(line=curr.line, column=curr.column, value=None, literal_type="null")
+
+        if self._check(TokenType.YO):
+            tok = self._advance()
+            return ThisExpression(line=tok.line, column=tok.column)
+
+        if self._check(TokenType.PARENT):
+            tok = self._advance()
+            self._consume(TokenType.DOT, "Expected '.' after 'parent'")
+            m_tok = self._current()
+            if m_tok.type in (TokenType.IDENTIFIER, TokenType.SURUWAT, TokenType.NIRMAAN):
+                self._advance()
+                return SuperExpression(line=tok.line, column=tok.column, method_name=str(m_tok.value))
+            raise SikharSyntaxError(
+                "Expected method name or 'suruwat' after 'parent.'",
+                filename=self.filename,
+                line=m_tok.line,
+                column=m_tok.column,
+                source_line=self._get_source_line(m_tok.line),
+            )
 
         if self._match(TokenType.KAAM):
             # Anonymous function / lambda closure expression: kaam(x, y) { ... } or kaam name(x, y) { ... }

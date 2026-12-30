@@ -7,13 +7,17 @@ import sys
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from pathlib import Path
 
-from .chunk import Chunk, BytecodeFunction
+from .chunk import Chunk, BytecodeFunction, UpvalueObj
 from .opcodes import OpCode
 from ..interpreter.values import (
     BuiltinFunction,
     SikharCallable,
     SikharFunction,
     SikharModule,
+    SikharClass,
+    SikharInstance,
+    SikharBoundMethod,
+    SikharInterface,
     is_truthy,
     sikhar_stringify,
 )
@@ -58,6 +62,7 @@ class VM:
 
         self.stack: List[Any] = []
         self.frames: List[CallFrame] = []
+        self.open_upvalues: List[UpvalueObj] = []
         self.globals: Dict[str, Any] = {}
         self.constants_set: Set[str] = set()
         self.exports: Dict[str, Any] = {}
@@ -92,6 +97,25 @@ class VM:
             raise SikharRuntimeError("VM stack peek underflow", filename=self.filename)
         return self.stack[idx]
 
+    def _capture_upvalue(self, slot: int) -> UpvalueObj:
+        """Return an existing open upvalue for `slot`, or create a new one."""
+        for uv in self.open_upvalues:
+            if not uv.is_closed and uv.location == slot:
+                return uv
+        uv = UpvalueObj(slot)
+        self.open_upvalues.append(uv)
+        return uv
+
+    def _close_upvalues(self, last_slot: int) -> None:
+        """Close all open upvalues pointing at stack index >= last_slot."""
+        remaining: List[UpvalueObj] = []
+        for uv in self.open_upvalues:
+            if uv.location >= last_slot:
+                uv.close(self.stack)
+            else:
+                remaining.append(uv)
+        self.open_upvalues = remaining
+
     def run(self, chunk: Chunk) -> Any:
         top_fn = BytecodeFunction(name="<script>", arity=0, chunk=chunk)
         top_fn.globals = self.globals
@@ -117,13 +141,20 @@ class VM:
                 column=column,
             )
 
-        if function.arity != len(arguments):
+        min_a = function.min_arity
+        max_a = function.arity
+        if len(arguments) < min_a or len(arguments) > max_a:
+            expected_str = f"{min_a}..{max_a}" if min_a != max_a else f"{max_a}"
             raise SikharTypeError(
-                f"Function '{function.name}' expects {function.arity} arguments, got {len(arguments)}",
+                f"Function '{function.name}' expects {expected_str} arguments, got {len(arguments)}",
                 filename=self.filename,
                 line=line,
                 column=column,
             )
+
+        if len(arguments) < max_a:
+            start_def = len(arguments) - min_a
+            arguments = [*arguments, *function.defaults[start_def:]]
 
         initial_frame_count = len(self.frames)
         initial_stack_depth = len(self.stack)
@@ -173,6 +204,20 @@ class VM:
                     slot = (code[frame.ip] << 8) | code[frame.ip + 1]
                     frame.ip += 2
                     stack[frame.base_slot + slot] = stack[-1]
+
+                elif op == OpCode.OP_GET_UPVALUE:
+                    uv_idx = (code[frame.ip] << 8) | code[frame.ip + 1]
+                    frame.ip += 2
+                    push(frame.function.upvalues[uv_idx].get(stack))
+
+                elif op == OpCode.OP_SET_UPVALUE:
+                    uv_idx = (code[frame.ip] << 8) | code[frame.ip + 1]
+                    frame.ip += 2
+                    frame.function.upvalues[uv_idx].set(stack, stack[-1])
+
+                elif op == OpCode.OP_CLOSE_UPVALUE:
+                    self._close_upvalues(len(stack) - 1)
+                    pop()
 
                 elif op == OpCode.OP_CONSTANT:
                     idx = (code[frame.ip] << 8) | code[frame.ip + 1]
@@ -524,13 +569,35 @@ class VM:
                             column=col,
                         )
 
+                elif op == OpCode.OP_SLICE:
+                    step = self.pop()
+                    end = self.pop()
+                    start = self.pop()
+                    target = self.pop()
+                    if not isinstance(target, (list, str)):
+                        raise SikharTypeError(
+                            f"Cannot slice type '{type(target).__name__}' (expected list or text)",
+                            filename=self.filename,
+                            line=line,
+                            column=col,
+                        )
+                    self.push(target[start:end:step])
+
                 elif op == OpCode.OP_GET_MEMBER:
                     idx = (code[frame.ip] << 8) | code[frame.ip + 1]
                     frame.ip += 2
                     prop = constants[idx]
                     target = self.pop()
-                    if isinstance(target, SikharModule):
+                    if isinstance(target, (SikharModule, SikharClass)):
                         self.push(target.get_member(prop, line=line, col=col, filename=self.filename))
+                    elif isinstance(target, SikharInstance):
+                        allow_priv = (
+                            bool(frame.function.param_names)
+                            and frame.function.param_names[0] == "yo"
+                            and frame.base_slot < len(self.stack)
+                            and self.stack[frame.base_slot] is target
+                        )
+                        self.push(target.get_member(prop, line=line, col=col, filename=self.filename, allow_private=allow_priv))
                     elif isinstance(target, dict):
                         if prop in target:
                             self.push(target[prop])
@@ -552,8 +619,17 @@ class VM:
                     prop = constants[idx]
                     val = self.pop()
                     target = self.pop()
-                    if isinstance(target, SikharModule):
+                    if isinstance(target, (SikharModule, SikharClass)):
                         target.set_member(prop, val)
+                        self.push(val)
+                    elif isinstance(target, SikharInstance):
+                        allow_priv = (
+                            bool(frame.function.param_names)
+                            and frame.function.param_names[0] == "yo"
+                            and frame.base_slot < len(self.stack)
+                            and self.stack[frame.base_slot] is target
+                        )
+                        target.set_member(prop, val, line=line, col=col, filename=self.filename, allow_private=allow_priv)
                         self.push(val)
                     elif isinstance(target, dict):
                         target[prop] = val
@@ -582,14 +658,35 @@ class VM:
                         param_names=func_template.param_names,
                         chunk=func_template.chunk,
                         captured_names=getattr(func_template, "captured_names", []),
+                        upvalue_count=getattr(func_template, "upvalue_count", 0),
                     )
-                    captured = dict(frame.globals)
-                    if hasattr(func_template, "captured_names") and func_template.captured_names:
-                        for slot_i, var_name in enumerate(func_template.captured_names):
-                            stack_pos = frame.base_slot + slot_i
-                            if stack_pos < len(self.stack):
-                                captured[var_name] = self.stack[stack_pos]
-                    func_obj.globals = captured
+                    func_obj.globals = frame.globals
+                    self.push(func_obj)
+
+                elif op == OpCode.OP_CLOSURE:
+                    idx = (code[frame.ip] << 8) | code[frame.ip + 1]
+                    frame.ip += 2
+                    func_template = constants[idx]
+                    upvalue_count = getattr(func_template, "upvalue_count", 0)
+                    upvalues: List[UpvalueObj] = []
+                    for _ in range(upvalue_count):
+                        is_local = bool(code[frame.ip])
+                        uv_index = (code[frame.ip + 1] << 8) | code[frame.ip + 2]
+                        frame.ip += 3
+                        if is_local:
+                            upvalues.append(self._capture_upvalue(frame.base_slot + uv_index))
+                        else:
+                            upvalues.append(frame.function.upvalues[uv_index])
+                    func_obj = BytecodeFunction(
+                        name=func_template.name,
+                        arity=func_template.arity,
+                        param_names=func_template.param_names,
+                        chunk=func_template.chunk,
+                        upvalue_count=upvalue_count,
+                        upvalues=upvalues,
+                        defaults=getattr(func_template, "defaults", []),
+                    )
+                    func_obj.globals = frame.globals
                     self.push(func_obj)
 
                 elif op == OpCode.OP_CALL:
@@ -599,13 +696,22 @@ class VM:
                     callee = self.peek(arg_count)
 
                     if isinstance(callee, BytecodeFunction):
-                        if arg_count != callee.arity:
+                        min_a = callee.min_arity
+                        max_a = callee.arity
+                        if arg_count < min_a or arg_count > max_a:
+                            expected_str = f"{min_a}..{max_a}" if min_a != max_a else f"{max_a}"
                             raise SikharTypeError(
-                                f"Function '{callee.name}' expects {callee.arity} arguments, got {arg_count}",
+                                f"Function '{callee.name}' expects {expected_str} arguments, got {arg_count}",
                                 filename=self.filename,
                                 line=line,
                                 column=col,
                             )
+                        # Push missing trailing default argument values onto the stack
+                        if arg_count < max_a:
+                            start_def = arg_count - min_a
+                            for d_val in callee.defaults[start_def:]:
+                                self.push(d_val)
+                            arg_count = max_a
                         # The function itself is at stack index: len(stack) - 1 - arg_count
                         # Its arguments start at slot: len(stack) - arg_count
                         base_slot = len(self.stack) - arg_count
@@ -644,6 +750,8 @@ class VM:
                 elif op == OpCode.OP_RETURN:
                     ret_val = self.pop()
                     finished_frame = self.frames.pop()
+                    # Close any upvalues belonging to the returning frame before unwinding
+                    self._close_upvalues(finished_frame.base_slot)
                     # Clean up local variables and callee function from stack
                     cleanup_to = finished_frame.base_slot - 1
                     if cleanup_to >= initial_stack_depth:
@@ -734,6 +842,144 @@ class VM:
                         source_line=self._get_source_line(line),
                     )
 
+                elif op == OpCode.OP_CLASS:
+                    idx = (code[frame.ip] << 8) | code[frame.ip + 1]
+                    frame.ip += 2
+                    class_name = constants[idx]
+                    self.push(SikharClass(name=class_name))
+
+                elif op == OpCode.OP_METHOD:
+                    idx = (code[frame.ip] << 8) | code[frame.ip + 1]
+                    frame.ip += 2
+                    method_name = constants[idx]
+                    method_fn = self.pop()
+                    klass = self.peek(0)
+                    klass.methods[method_name] = method_fn
+
+                elif op == OpCode.OP_CONSTRUCTOR:
+                    ctor_fn = self.pop()
+                    klass = self.peek(0)
+                    klass.constructor = ctor_fn
+
+                elif op == OpCode.OP_INHERIT:
+                    superclass = self.pop()
+                    klass = self.peek(0)
+                    if not isinstance(superclass, SikharClass):
+                        raise SikharTypeError(
+                            "Parent class after 'sarne' must be a 'kaksha'",
+                            filename=self.filename,
+                            line=line,
+                            column=col,
+                        )
+                    klass.superclass = superclass
+
+                elif op == OpCode.OP_STATIC_METHOD:
+                    idx = (code[frame.ip] << 8) | code[frame.ip + 1]
+                    frame.ip += 2
+                    m_name = constants[idx]
+                    fn = self.pop()
+                    klass = self.peek(0)
+                    klass.static_members[m_name] = fn
+
+                elif op == OpCode.OP_STATIC_FIELD:
+                    idx = (code[frame.ip] << 8) | code[frame.ip + 1]
+                    frame.ip += 2
+                    f_name = constants[idx]
+                    val = self.pop()
+                    klass = self.peek(0)
+                    klass.static_members[f_name] = val
+
+                elif op == OpCode.OP_DEFAULT_FIELD:
+                    idx = (code[frame.ip] << 8) | code[frame.ip + 1]
+                    frame.ip += 2
+                    f_name = constants[idx]
+                    val = self.pop()
+                    klass = self.peek(0)
+                    klass.default_fields[f_name] = val
+
+                elif op == OpCode.OP_PRIVATE_MEMBER:
+                    idx = (code[frame.ip] << 8) | code[frame.ip + 1]
+                    frame.ip += 2
+                    m_name = constants[idx]
+                    klass = self.peek(0)
+                    klass.private_members.add(m_name)
+
+                elif op == OpCode.OP_CLASS_ABSTRACT:
+                    klass = self.peek(0)
+                    klass.is_abstract = True
+
+                elif op == OpCode.OP_ABSTRACT_METHOD:
+                    idx = (code[frame.ip] << 8) | code[frame.ip + 1]
+                    frame.ip += 2
+                    m_name = constants[idx]
+                    klass = self.peek(0)
+                    klass.abstract_methods.add(m_name)
+
+                elif op == OpCode.OP_CHECK_OVERRIDE:
+                    idx = (code[frame.ip] << 8) | code[frame.ip + 1]
+                    frame.ip += 2
+                    m_name = constants[idx]
+                    klass = self.peek(0)
+                    has_parent_method = klass.superclass is not None and (
+                        klass.superclass.find_method(m_name) is not None
+                        or m_name in klass.superclass.abstract_methods
+                    )
+                    if not has_parent_method:
+                        raise SikharRuntimeError(
+                            f"Method '{m_name}' marked 'feri' does not override any method in parent class",
+                            filename=self.filename,
+                            line=line,
+                            column=col,
+                        )
+
+                elif op == OpCode.OP_GET_SUPER:
+                    idx = (code[frame.ip] << 8) | code[frame.ip + 1]
+                    frame.ip += 2
+                    m_name = constants[idx]
+                    parent_cls = self.pop()
+                    this_inst = self.pop()
+                    if m_name in ("suruwat", "nirmaan"):
+                        fn = parent_cls.find_constructor()
+                        if fn is None:
+                            raise SikharRuntimeError(f"Parent class '{parent_cls.name}' has no constructor", filename=self.filename, line=line, column=col)
+                    else:
+                        fn = parent_cls.find_method(m_name)
+                        if fn is None:
+                            raise SikharRuntimeError(f"Parent class '{parent_cls.name}' has no method '{m_name}'", filename=self.filename, line=line, column=col)
+                    self.push(SikharBoundMethod(this_inst, fn))
+
+                elif op == OpCode.OP_INTERFACE:
+                    name_idx = (code[frame.ip] << 8) | code[frame.ip + 1]
+                    reqs_idx = (code[frame.ip + 2] << 8) | code[frame.ip + 3]
+                    frame.ip += 4
+                    self.push(SikharInterface(constants[name_idx], list(constants[reqs_idx])))
+
+                elif op == OpCode.OP_CHECK_INTERFACE:
+                    idx = (code[frame.ip] << 8) | code[frame.ip + 1]
+                    frame.ip += 2
+                    iface_name = constants[idx]
+                    iface_val = frame.globals.get(iface_name) if iface_name in frame.globals else self.globals.get(iface_name)
+                    if not isinstance(iface_val, SikharInterface):
+                        raise SikharTypeError(f"'{iface_name}' after 'niyam' must be an interface", filename=self.filename, line=line, column=col)
+                    klass = self.peek(0)
+                    for m_name, m_arity in iface_val.required_methods:
+                        found = klass.find_method(m_name)
+                        if found is None:
+                            raise SikharRuntimeError(
+                                f"Class '{klass.name}' does not implement method '{m_name}' required by niyam '{iface_name}'",
+                                filename=self.filename,
+                                line=line,
+                                column=col,
+                            )
+                        actual_arity = max(0, found.arity - 1) if isinstance(found, BytecodeFunction) else found.arity
+                        if actual_arity != m_arity:
+                            raise SikharTypeError(
+                                f"Method '{m_name}' in '{klass.name}' expects {actual_arity} args, niyam '{iface_name}' requires {m_arity}",
+                                filename=self.filename,
+                                line=line,
+                                column=col,
+                            )
+
             except Exception as exc:
                 # Check if caught by try-catch handler in call stack
                 handled = False
@@ -741,6 +987,8 @@ class VM:
                     cur_f = self.frames[-1]
                     if cur_f.try_stack:
                         catch_ip, saved_stack_depth = cur_f.try_stack.pop()
+                        # Close any upvalues inside the unwound try block before truncating stack
+                        self._close_upvalues(saved_stack_depth)
                         # Unwind stack
                         if len(self.stack) > saved_stack_depth:
                             del self.stack[saved_stack_depth:]
@@ -751,6 +999,7 @@ class VM:
                         handled = True
                         break
                     else:
+                        self._close_upvalues(cur_f.base_slot)
                         self.frames.pop()
 
                 if not handled:
@@ -773,6 +1022,15 @@ class VM:
         target_path = base_dir / module_path
         if not target_path.exists() and not module_path.endswith(".sk"):
             target_path = base_dir / f"{module_path}.sk"
+
+        pkg_mod_name: Optional[str] = None
+        if not target_path.exists() and "/" not in module_path and "\\" not in module_path:
+            from ..runtime.module_loader import MODULE_LOADER
+            candidate_pkg = module_path.removesuffix(".sk")
+            pkg_entry = MODULE_LOADER._resolve_package_path(candidate_pkg, base_dir)
+            if pkg_entry is not None:
+                target_path = pkg_entry
+                pkg_mod_name = candidate_pkg
 
         canonical_path = str(target_path.resolve())
         if canonical_path in self.module_cache:
@@ -797,7 +1055,7 @@ class VM:
         module_chunk = Compiler(canonical_path).compile(ast)
 
         module_vm = VM(source=source, filename=canonical_path)
-        mod_name = target_path.stem
+        mod_name = pkg_mod_name if pkg_mod_name is not None else target_path.stem
         module_obj = SikharModule(mod_name, {})
         self.module_cache[canonical_path] = module_obj
 

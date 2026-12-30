@@ -55,8 +55,36 @@ class Chunk:
 from ..interpreter.values import SikharCallable
 
 
+class UpvalueObj:
+    """Runtime cell representing a captured lexical variable."""
+
+    __slots__ = ("location", "closed_value", "is_closed")
+
+    def __init__(self, location: int):
+        self.location: int = location
+        self.closed_value: Any = None
+        self.is_closed: bool = False
+
+    def get(self, stack: List[Any]) -> Any:
+        if self.is_closed:
+            return self.closed_value
+        return stack[self.location]
+
+    def set(self, stack: List[Any], value: Any) -> None:
+        if self.is_closed:
+            self.closed_value = value
+        else:
+            stack[self.location] = value
+
+    def close(self, stack: List[Any]) -> None:
+        if not self.is_closed:
+            if 0 <= self.location < len(stack):
+                self.closed_value = stack[self.location]
+            self.is_closed = True
+
+
 class BytecodeFunction(SikharCallable):
-    """Compiled function stored as a constant in a chunk."""
+    """Compiled function stored as a constant in a chunk or instantiated as a closure."""
 
     def __init__(
         self,
@@ -65,6 +93,9 @@ class BytecodeFunction(SikharCallable):
         param_names: Optional[List[str]] = None,
         chunk: Optional[Chunk] = None,
         captured_names: Optional[List[str]] = None,
+        upvalue_count: int = 0,
+        upvalues: Optional[List[UpvalueObj]] = None,
+        defaults: Optional[List[Any]] = None,
     ):
         self.name: str = name
         self._arity: int = arity
@@ -72,10 +103,17 @@ class BytecodeFunction(SikharCallable):
         self.chunk: Chunk = chunk if chunk is not None else Chunk()
         self.globals: Optional[dict[str, Any]] = None
         self.captured_names: List[str] = list(captured_names) if captured_names else []
+        self.upvalue_count: int = upvalue_count
+        self.upvalues: List[UpvalueObj] = list(upvalues) if upvalues else []
+        self.defaults: List[Any] = list(defaults) if defaults else []  # Trailing default arg values
 
     @property
     def arity(self) -> int:
         return self._arity
+
+    @property
+    def min_arity(self) -> int:
+        return self._arity - len(self.defaults)
 
     def call(self, interpreter_or_vm: Any, arguments: List[Any], line: int = 1, column: int = 1) -> Any:
         if hasattr(interpreter_or_vm, "call_function"):

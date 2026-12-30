@@ -68,6 +68,14 @@ class IndexExpression(Expression):
 
 
 @dataclass
+class SliceExpression(Expression):
+    target: Expression = field(default_factory=Expression)
+    start: Optional[Expression] = None
+    end: Optional[Expression] = None
+    step: Optional[Expression] = None
+
+
+@dataclass
 class MemberExpression(Expression):
     target: Expression = field(default_factory=Expression)
     property_name: str = ""
@@ -164,6 +172,7 @@ class ContinueStatement(Statement):
 class FunctionDeclaration(Statement):
     name: str = ""
     parameters: List[str] = field(default_factory=list)
+    defaults: dict[str, Expression] = field(default_factory=dict)
     body: Block = field(default_factory=Block)
 
 
@@ -176,7 +185,20 @@ class ReturnStatement(Statement):
 class TryStatement(Statement):
     try_block: Block = field(default_factory=Block)
     catch_var: Optional[str] = None
-    catch_block: Block = field(default_factory=Block)
+    catch_block: Optional[Block] = None
+    finally_block: Optional[Block] = None
+
+
+@dataclass
+class MatchArm(ASTNode):
+    pattern: Optional[Expression] = None  # None represents wildcard '_' / 'natra'
+    body: Block = field(default_factory=Block)
+
+
+@dataclass
+class MatchStatement(Statement):
+    subject: Expression = field(default_factory=Expression)
+    arms: List[MatchArm] = field(default_factory=list)
 
 
 @dataclass
@@ -199,3 +221,48 @@ class ExportStatement(Statement):
 class AssertStatement(Statement):
     condition: Expression = field(default_factory=Expression)
     message: Optional[Expression] = None
+
+
+@dataclass
+class ThisExpression(Expression):
+    pass
+
+
+@dataclass
+class SuperExpression(Expression):
+    method_name: str = ""
+
+
+@dataclass
+class PropertyDeclaration(ASTNode):
+    name: str = ""
+    default_value: Optional[Expression] = None
+    is_private: bool = False
+    is_static: bool = False
+
+
+@dataclass
+class MethodDeclaration(ASTNode):
+    func: FunctionDeclaration = field(default_factory=FunctionDeclaration)
+    is_private: bool = False
+    is_static: bool = False
+    is_override: bool = False
+    is_abstract: bool = False
+
+
+@dataclass
+class ClassDeclaration(Statement):
+    name: str = ""
+    superclass: Optional[str] = None
+    interfaces: List[str] = field(default_factory=list)
+    constructor: Optional[FunctionDeclaration] = None
+    properties: List[PropertyDeclaration] = field(default_factory=list)
+    methods: List[FunctionDeclaration] = field(default_factory=list)
+    method_meta: List[MethodDeclaration] = field(default_factory=list)
+    is_abstract: bool = False
+
+
+@dataclass
+class InterfaceDeclaration(Statement):
+    name: str = ""
+    required_methods: List[Tuple[str, int]] = field(default_factory=list)  # (name, arity)

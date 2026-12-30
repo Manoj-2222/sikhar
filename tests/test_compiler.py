@@ -13,7 +13,7 @@ class TestCompiler(unittest.TestCase):
     def compile_source(self, code: str):
         tokens = Lexer(code, "test.sk").tokenize()
         ast = Parser(tokens, code, "test.sk").parse()
-        return Compiler("test.sk").compile(ast)
+        return Compiler("test.sk").compile(ast, optimize=False)
 
     def test_compile_literals(self):
         code = """
@@ -46,7 +46,7 @@ class TestCompiler(unittest.TestCase):
         rakha sum = add(5, 7)
         """
         chunk = self.compile_source(code)
-        self.assertIn(OpCode.OP_MAKE_FUNCTION, chunk.code)
+        self.assertIn(OpCode.OP_CLOSURE, chunk.code)
         self.assertIn(OpCode.OP_CALL, chunk.code)
 
     def test_compile_function_expression(self):
@@ -57,7 +57,7 @@ class TestCompiler(unittest.TestCase):
         rakha res = mul(3, 4)
         """
         chunk = self.compile_source(code)
-        self.assertIn(OpCode.OP_MAKE_FUNCTION, chunk.code)
+        self.assertIn(OpCode.OP_CLOSURE, chunk.code)
         self.assertIn(OpCode.OP_CALL, chunk.code)
 
     def test_compile_loops(self):
@@ -108,7 +108,7 @@ class TestCompiler(unittest.TestCase):
         chunk = self.compile_source(code)
         dis_text = Disassembler.disassemble(chunk, "test")
         self.assertIn("Bytecode Disassembly", dis_text)
-        self.assertIn("OP_MAKE_FUNCTION", dis_text)
+        self.assertIn("OP_CLOSURE", dis_text)
         self.assertIn("OP_CALL", dis_text)
         self.assertIn("kaam square", dis_text)
 

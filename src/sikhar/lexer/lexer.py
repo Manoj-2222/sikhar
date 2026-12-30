@@ -94,6 +94,11 @@ class Lexer:
                 self._advance()
                 tokens.append(Token(TokenType.EQUAL_EQUAL, "==", start_line, start_col, 2, self.filename))
                 continue
+            elif two_char == "=>":
+                self._advance()
+                self._advance()
+                tokens.append(Token(TokenType.FAT_ARROW, "=>", start_line, start_col, 2, self.filename))
+                continue
             elif two_char == "!=":
                 self._advance()
                 self._advance()

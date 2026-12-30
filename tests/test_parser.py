@@ -124,7 +124,7 @@ class TestParser(unittest.TestCase):
         self.assertIsInstance(try_stmt.try_block.statements[0], ThrowStatement)
 
     def test_reserved_future_keyword_syntax_error(self):
-        code = "varg Animal {}"
+        code = "sangai kaam fetch() {}"
         with self.assertRaises(SikharSyntaxError) as ctx:
             self.parse_snippet(code)
         self.assertIn("reserved", str(ctx.exception).lower())

@@ -132,7 +132,7 @@ if __name__ == "__main__":
             # Skip caches and temporary directories
             dirs[:] = [d for d in dirs if d != "__pycache__" and not d.startswith(".")]
             for file in files:
-                if file.endswith((".py", ".sk", ".json", ".txt")):
+                if file.endswith((".py", ".sk", ".json", ".txt", ".html", ".ico", ".png")):
                     file_full_path = Path(root) / file
                     rel_to_sikhar = file_full_path.relative_to(sikhar_root)
                     archive_path = Path("sikhar") / rel_to_sikhar

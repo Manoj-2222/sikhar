@@ -1,0 +1,24 @@
+# Sikhar Pattern Matching (mila) & Finally (antya)
+
+kaam din_naam(d) {
+    mila d {
+        1 => farka "Aitabaar"
+        2 => farka "Sombaar"
+        3 => farka "Mangalbaar"
+        7 => farka "Sanibaar"
+        _ => farka "Arko din"
+    }
+}
+
+dekha din_naam(1)
+dekha din_naam(7)
+dekha din_naam(5)
+
+koshish {
+    dekha "Kaam suru bhayo..."
+    fal "Sano samasya"
+} samata e {
+    dekha "Samatiyo: {e}"
+} antya {
+    dekha "Antya block sadhai chalcha!"
+}

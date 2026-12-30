@@ -25,6 +25,8 @@ def _constant_to_serializable(val: Any) -> Any:
             [_constant_to_serializable(c) for c in val.chunk.constants],
             val.chunk.lines,
             getattr(val, "captured_names", []),
+            getattr(val, "upvalue_count", 0),
+            getattr(val, "defaults", []),
         )
     return val
 
@@ -32,6 +34,8 @@ def _constant_to_serializable(val: Any) -> Any:
 def _serializable_to_constant(val: Any, filename: str = "<stdin>") -> Any:
     if isinstance(val, tuple) and val and val[0] == "__sk_fn__":
         captured_names = list(val[7]) if len(val) >= 8 else []
+        upvalue_count = int(val[8]) if len(val) >= 9 else 0
+        defaults = list(val[9]) if len(val) >= 10 else []
         _, name, arity, param_names, code, constants, lines = val[:7]
         inner_chunk = Chunk(filename)
         inner_chunk.code = list(code)
@@ -43,6 +47,8 @@ def _serializable_to_constant(val: Any, filename: str = "<stdin>") -> Any:
             param_names=list(param_names),
             chunk=inner_chunk,
             captured_names=captured_names,
+            upvalue_count=upvalue_count,
+            defaults=defaults,
         )
     return val
 

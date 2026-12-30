@@ -48,7 +48,23 @@ class TokenType(Enum):
     # Keywords - Error Handling
     KOSHISH = auto()     # koshish (try)
     SAMATA = auto()      # samata (catch)
+    ANTYA = auto()       # antya (finally)
     FAL = auto()         # fal (throw)
+
+    # Keywords - Pattern Matching
+    MILA = auto()        # mila (match)
+
+    # Keywords - OOP (Roman Nepali)
+    KAKSHA = auto()      # kaksha (class)
+    BASTU = auto()       # bastu (object declaration)
+    SARNE = auto()       # sarne (inheritance / extends)
+    PARENT = auto()      # parent (super)
+    KHULLA = auto()      # khulla (public)
+    GUPTA = auto()       # gupta (private)
+    STHIR = auto()       # sthir (static)
+    FERI = auto()        # feri (override)
+    NIYAM = auto()       # niyam (interface)
+    ADHURO = auto()      # adhuro (abstract)
 
     # Reserved Keywords for Future (Modules, OOP, Async, File, Control)
     AAYAAT = auto()      # aayaat (import)
@@ -95,6 +111,7 @@ class TokenType(Enum):
 
     # Operators - Assignment
     EQUAL = auto()       # =
+    FAT_ARROW = auto()   # =>
 
     # Delimiters and Punctuation
     LPAREN = auto()      # (
@@ -135,18 +152,35 @@ KEYWORDS = {
     "farka": TokenType.FARKA,
     "koshish": TokenType.KOSHISH,
     "samata": TokenType.SAMATA,
+    "antya": TokenType.ANTYA,
     "fal": TokenType.FAL,
+    "mila": TokenType.MILA,
     "and": TokenType.AND,
     "or": TokenType.OR,
     "not": TokenType.NOT,
+    "ra": TokenType.AND,
+    "wa": TokenType.OR,
+    "hoina": TokenType.NOT,
+    "chaina": TokenType.NOT,
 
     # Reserved keywords
     "aayaat": TokenType.AAYAAT,
     "pathaau": TokenType.PATHAAU,
     "varg": TokenType.VARG,
+    "kaksha": TokenType.KAKSHA,
+    "bastu": TokenType.BASTU,
     "nirmaan": TokenType.NIRMAAN,
+    "suruwat": TokenType.SURUWAT,
+    "sarne": TokenType.SARNE,
+    "parent": TokenType.PARENT,
     "gun": TokenType.GUN,
     "yo": TokenType.YO,
+    "khulla": TokenType.KHULLA,
+    "gupta": TokenType.GUPTA,
+    "sthir": TokenType.STHIR,
+    "feri": TokenType.FERI,
+    "niyam": TokenType.NIYAM,
+    "adhuro": TokenType.ADHURO,
     "sarbajanik": TokenType.SARBAJANIK,
     "gopya": TokenType.GOPYA,
     "parkha": TokenType.PARKHA,
@@ -156,15 +190,10 @@ KEYWORDS = {
     "khoj": TokenType.KHOJ,
     "prakaar": TokenType.PRAKAAR,
     "jaach": TokenType.JAACH,
-    "suruwat": TokenType.SURUWAT,
     "samapta": TokenType.SAMAPTA,
 }
 
 RESERVED_FUTURE_KEYWORDS = {
-    TokenType.VARG: "Classes (varg) are reserved for future OOP support.",
-    TokenType.NIRMAAN: "Constructors (nirmaan) are reserved for future OOP support.",
-    TokenType.GUN: "Properties (gun) are reserved for future OOP support.",
-    TokenType.YO: "Self/This (yo) is reserved for future OOP support.",
     TokenType.SARBAJANIK: "Access modifier (sarbajanik) is reserved for future versions.",
     TokenType.GOPYA: "Access modifier (gopya) is reserved for future versions.",
     TokenType.PARKHA: "Async/await (parkha) is reserved for future versions.",
@@ -172,6 +201,5 @@ RESERVED_FUTURE_KEYWORDS = {
     TokenType.HATAU: "Collection remove (hatau) is reserved for future syntax.",
     TokenType.KHOJ: "Collection search (khoj) is reserved for future syntax.",
     TokenType.PRAKAAR: "Explicit type checking (prakaar) is reserved for future versions.",
-    TokenType.SURUWAT: "Entry point (suruwat) is reserved for future versions.",
     TokenType.SAMAPTA: "Program termination (samapta) is reserved for future versions.",
 }
