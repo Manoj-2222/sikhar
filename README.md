@@ -2,19 +2,14 @@
 
 <div align="center">
 
-```
-  ____  _ _    _                 
- / ___|(_) | _| |__   __ _ _ __  
- \___ \| | |/ / '_ \ / _` | '__| 
-  ___) | |   <| | | | (_| | |    
- |____/|_|_|\_\_| |_|\__,_|_|    
-```
+<img src="src/sikhar/assets/sikhar.png" alt="Sikhar Logo" width="140" />
 
-**Sikhar (`v1.0.0`)** — A modern, expressive, and beginner-friendly programming language with Nepali-inspired keywords, clean grammar, pinpoint diagnostics, and production-ready toolchain.
+**Sikhar (`v1.0.0`)** — A modern, expressive, and beginner-friendly programming language with Nepali-inspired keywords, dual AST/Bytecode VM execution, direct WebAssembly (`.wasm`) compilation, native Desktop IDLE, and clean diagnostics.
 
 [![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](https://github.com/Manoj-2222/sikhar)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-brightgreen.svg)](https://www.python.org/)
+[![Tests](https://img.shields.io/badge/tests-204%20passing-success.svg)](https://github.com/Manoj-2222/sikhar)
 
 </div>
 
@@ -23,13 +18,60 @@
 ## 🏔️ Core Identity
 
 * **Language Name**: Sikhar
-* **Current Version**: v1.0.0 (Production-Ready)
+* **Current Version**: v1.0.0
 * **Source Extension**: `.sk`
 * **Bytecode Extension**: `.skc`
-* **CLI Command**: `sk`
-* **Execution Model**: Dual-Engine (AST Tree-Walking Interpreter + Stack-Based Bytecode VM)
+* **WebAssembly Output**: `.wasm` (zero `gcc`/`clang`/`rustc` required!)
+* **CLI Commands**: `sikhar`, `sk`, `sikhar-idle`
+* **Execution Engines**: AST Interpreter + Stack-Based Bytecode VM (with closures & optimizer) + Direct WebAssembly (`.wasm`)
 * **Dependencies**: Zero external dependencies (Pure Python 3.10+ Standard Library)
 
+---
+
+## 📥 How to Download & Use (GitHub)
+
+### 1. Download (Clone)
+```bash
+git clone https://github.com/Manoj-2222/sikhar.git
+cd sikhar
+```
+*(Or click the green **`<> Code`** button on GitHub → **Download ZIP** → extract the folder.)*
+
+### 2. Install (One-Time Setup)
+```bash
+pip install -e .
+```
+Now you can run **`sikhar`**, **`sk`**, and **`sikhar-idle`** directly from any terminal — no `python -m` needed!
+
+### 3. Open Sikhar IDLE (Desktop App)
+```bash
+sikhar-idle
+```
+Opens Sikhar's native white-theme desktop IDLE with Roman Nepali syntax highlighting, line numbers, `F5` Run, `F9` Check Syntax & Types, formatter, and interactive `sk>` shell.
+
+### 4. Open Sikhar Studio (Web Playground + Live WASM)
+```bash
+sikhar playground
+```
+Opens the Dev-C++ style browser IDE where you can run `.sk` code directly on **WebAssembly (`.wasm`)**, **Bytecode VM**, or **AST Interpreter**.
+
+### 5. Run, Compile & Build From Terminal
+```bash
+# Run a Sikhar program (Bytecode VM)
+sikhar run --vm examples/17_nepali_oop.sk
+
+# Check syntax and static types (including Nepali type annotations)
+sikhar check examples/17_nepali_oop.sk
+
+# Compile directly to WebAssembly (.wasm) — zero gcc/clang/rustc!
+sikhar wasm examples/08_algorithms.sk -o algorithms.wasm
+
+# Build a standalone Windows .exe from any .sk file
+sikhar build examples/01_hello.sk --exe
+
+# Build Sikhar's own Windows executables (dist/sikhar.exe & dist/sikhar-idle.exe)
+python -c "from sikhar.builder.exe import build_sikhar_platform_exe, build_sikhar_idle_exe; build_sikhar_platform_exe(); build_sikhar_idle_exe()"
+```
 
 ---
 
